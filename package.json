@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "cross-env NODE_ENV=production tsx server.ts",
     "start:prod": "export NODE_ENV=production; tsx server.ts",
-    "test": "cross-env NODE_OPTIONS=\"$NODE_OPTIONS --experimental-vm-modules\" jest --ci --coverage",
+    "test": "cross-env NODE_OPTIONS=\"$NODE_OPTIONS --experimental-vm-modules\" jest --ci",
     "docker:build": "docker build -t rmud3 .",
     "docker:run": "docker run -p 80:80 rmud3"
   },
