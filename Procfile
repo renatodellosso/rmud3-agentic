@@ -1,1 +1,1 @@
-web: npm ci;NODE_ENV=production; npm run start:prod
+web: pnpm run start:prod
