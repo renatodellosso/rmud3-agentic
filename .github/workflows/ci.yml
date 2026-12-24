@@ -50,3 +50,35 @@ jobs:
 
       - name: Run tests
         run: pnpm run test
+
+  e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Chromium and Linux dependencies
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Build production app
+        run: pnpm run build
+
+      - name: Run Playwright E2E
+        run: pnpm run test:e2e
+
+      - name: Upload E2E failure traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-failures
+          path: test-results/
+          retention-days: 3
+          if-no-files-found: ignore

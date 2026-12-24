@@ -54,8 +54,7 @@ export default function registerAuthListeners(socket: TypedSocket) {
   });
 
   socket.on("setSessionId", (sessionId, callback) => {
-    if (!sessionId) {
-      console.error("No session ID provided");
+    if (typeof sessionId !== "string" || !ObjectId.isValid(sessionId)) {
       callback(false);
       return;
     }
@@ -69,30 +68,34 @@ export default function registerAuthListeners(socket: TypedSocket) {
       return;
     }
 
-    socket.data.session = session;
+    if (socket.data.session?.playerInstanceId &&
+        !socket.data.session._id.equals(session._id)) {
+      callback(false);
+      return;
+    }
 
-    if (socket.data.session.playerInstanceId) {
-      getSocketsByPlayerInstanceIds()?.set(
-        socket.data.session.playerInstanceId.toString(),
-        socket
-      );
-
+    if (session.playerInstanceId) {
       const playerManager = getPlayerManager();
       const player = playerManager?.getPlayerByInstanceId(
-        socket.data.session.playerInstanceId
+        session.playerInstanceId
       );
 
       if (!player) {
         console.error(
-          `No player found for instance ID: ${socket.data.session.playerInstanceId}`
+          `No player found for instance ID: ${session.playerInstanceId}`
         );
         callback(false);
         return;
       }
 
+      const previous = getSocketsByPlayerInstanceIds()?.get(session.playerInstanceId.toString());
+      if (previous && previous !== socket) previous.disconnect(true);
+      getSocketsByPlayerInstanceIds()?.set(session.playerInstanceId.toString(), socket);
+      playerManager.isOnline.set(session.playerInstanceId.toString(), true);
       socket.join(player.instance.location);
     }
 
+    socket.data.session = session;
     callback(true);
   });
 }

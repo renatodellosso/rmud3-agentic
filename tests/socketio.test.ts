@@ -1,4 +1,6 @@
 /** @jest-environment node */
+import Guild from "lib/types/Guild";
+import { regenerateDungeon } from "lib/dungeongeneration/regenerateDungeon";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { once } from "node:events";
@@ -82,17 +84,22 @@ async function connect(): Promise<Client> {
   return socket;
 }
 
-function nextState(socket: Client): Promise<GameState> {
+// A single action can broadcast several states. Ignore earlier packets until
+// the expected transition has actually reached this client.
+function nextState(socket: Client, matches: (state: GameState) => boolean = () => true): Promise<GameState> {
   return new Promise((resolve, reject) => {
     function receive(payload: string) {
+      const state = EJSON.parse(payload) as GameState;
+      if (!matches(state)) return;
       clearTimeout(timer);
-      resolve(EJSON.parse(payload) as GameState);
+      socket.off("setGameState", receive);
+      resolve(state);
     }
     const timer = setTimeout(() => {
       socket.off("setGameState", receive);
-      reject(new Error("Missing setGameState"));
+      reject(new Error("Missing matching setGameState"));
     }, timeout);
-    socket.once("setGameState", receive);
+    socket.on("setGameState", receive);
   });
 }
 
@@ -418,4 +425,225 @@ test("an unequip and equip round trip preserves the item across the wire", async
   expect(state.self.equipment.items).toMatchObject([{ definitionId: "rustySword", amount: 1 }]);
   expect(instance.inventory.getCountById("rustySword")).toBe(0);
   expect(instance.equipment.items).toHaveLength(1);
+});
+
+test("a live session takeover disconnects the old client and keeps the new one online", async () => {
+  const { socket, instance, session } = await play("Alice");
+  const next = await connect();
+  const disconnected = new Promise<string>((resolve) => {
+    socket.once("disconnect", resolve);
+  });
+  const bound = await next.timeout(timeout).emitWithAck("setSessionId", session._id.toString());
+  expect(bound).toBe(true);
+  expect(await disconnected).toBe("io server disconnect");
+  world.advance(15000);
+  expect(world.run(getPlayerManager).isOnline.get(instance._id.toString())).toBe(true);
+  expect(world.run(getLocations).docks.entities.has(instance)).toBe(true);
+  socket.emit("chat", "stale");
+  const delivered = new Promise<string>((resolve) => next.once("addMessage", resolve));
+  next.emit("chat", "current");
+  expect(await delivered).toBe("Alice: current");
+  expect((await snapshot(next)).chatMessages).toEqual([{ user: "Alice", message: "current" }]);
+});
+
+test("malformed session IDs do not crash a socket or authorize anonymous play", async () => {
+  const socket = await connect();
+  expect(await socket.timeout(timeout).emitWithAck("setSessionId", "bad-id")).toBe(false);
+  socket.emit("move", "town-square");
+  socket.emit("requestGameState");
+  socket.emit("chat", "anonymous");
+  socket.emit("selectSave", "bad-id");
+  expect(await listSaves(socket)).toEqual([]);
+  const player = await play("Alice");
+  expect((await snapshot(player.socket)).chatMessages).toEqual([]);
+});
+
+test("invalid packets do not change the player or prevent subsequent valid actions", async () => {
+  const { socket, instance } = await play("Alice");
+  const original = await snapshot(socket);
+  socket.emit("move", "tavern");
+  socket.emit("move", "dungeon-unknown");
+  socket.emit("startInteraction", new ObjectId().toString());
+  socket.emit("equip", new ItemInstance("ironHelmet", 1));
+  socket.emit("dropItem", "{invalid");
+  const raw: Socket = socket;
+  raw.emit("chat", { text: "bad" });
+  raw.emit("activateAbility", null, 1, {});
+  raw.emit("equip", null);
+  const unchanged = await snapshot(socket);
+  expect(unchanged.self.location).toBe("docks");
+  expect(unchanged.self.inventory).toEqual(original.self.inventory);
+  expect(unchanged.self.equipment).toEqual(original.self.equipment);
+  expect(unchanged.chatMessages).toEqual([]);
+  expect(unchanged.interactions).toEqual([]);
+  socket.emit("move", "town-square");
+  await socket.timeout(timeout).emitWithAck("ping");
+  expect(instance.location).toBe("town-square");
+});
+
+test("invalid target count, IDs and predicates cannot consume a healing potion", async () => {
+  const { socket, instance } = await play("Alice");
+  const id = instance._id.toString();
+  const { ability, source } = world.run(() => {
+    instance.inventory.add(new ItemInstance("healthPotion5", 2));
+    const potion = instance.inventory.getById("healthPotion5")!;
+    return instance.getAbilities().find((entry) => entry.source === potion)!;
+  });
+  const name = getAbilitySourceName(source);
+  const health = instance.getMaxHealth() - 5;
+  instance.health = health;
+  for (const targets of [[], [id, id], [id, new ObjectId().toString()], ["docks"], ["missing"]]) {
+    socket.emit("activateAbility", ability.name, name, targets);
+    await socket.timeout(timeout).emitWithAck("ping");
+    expect(instance.health).toBe(health);
+    expect(instance.inventory.getCountById("healthPotion5")).toBe(2);
+  }
+  socket.emit("activateAbility", ability.name, name, [id]);
+  await socket.timeout(timeout).emitWithAck("ping");
+  expect(instance.health).toBe(health + 5);
+});
+
+test("only an owned instance can be set as the account's primary save", async () => {
+  const alice = await play("Alice");
+  const bob = await play("Bob");
+  const id = alice.instance._id.toString();
+  async function primary() {
+    return new Promise<string | undefined>((resolve, reject) => {
+      alice.socket.timeout(timeout).emit("getSaveSelectPageData", (err, saves, code, linked, selected) => {
+        if (err) reject(err);
+        else resolve(selected);
+      });
+    });
+  }
+  alice.socket.emit("setPrimarySave", id);
+  await alice.socket.timeout(timeout).emitWithAck("ping");
+  expect(await primary()).toBe(id);
+  alice.socket.emit("setPrimarySave", bob.instance._id.toString());
+  await alice.socket.timeout(timeout).emitWithAck("ping");
+  expect(await primary()).toBe(id);
+});
+
+test("an anvil recipe can be pinned and crafted once; old interactions expire on movement", async () => {
+  const { socket, instance, session } = await play("Alice");
+  for (const exit of ["town-square", "north-road-1", "workshop"] as const) {
+    const arrived = nextState(socket, (state) => state.location.id === exit);
+    socket.emit("move", exit);
+    expect((await arrived).self.location).toBe(exit);
+    expect(instance.location).toBe(exit);
+  }
+  const anvil = Array.from(world.run(getLocations).workshop.entities)
+    .find((entity) => entity.definitionId === "anvil")!;
+  const id = anvil._id.toString();
+  instance.vault.inventory.add(new ItemInstance("ironBar", 1), true);
+  const started = nextState(socket, (state) =>
+    state.interactions.some((entry) => entry.entityId.toString() === id)
+  );
+  socket.emit("startInteraction", id);
+  const state = await started;
+  expect(state.interactions).toHaveLength(1);
+  const recipe = state.interactions[0].recipes![0];
+  expect(recipe.input).toEqual({ ironBar: 1 });
+  socket.emit("pinRecipe", id, -1);
+  socket.emit("pinRecipe", id, 0.5);
+  await socket.timeout(timeout).emitWithAck("ping");
+  expect(instance.pinnedRecipe).toBeUndefined();
+  socket.emit("pinRecipe", id, 0);
+  await socket.timeout(timeout).emitWithAck("ping");
+  expect(instance.pinnedRecipe?.input).toEqual(recipe.input);
+  socket.emit("interact", id, 9999);
+  await socket.timeout(timeout).emitWithAck("ping");
+  expect(instance.vault.inventory.getCountById("ironBar")).toBe(1);
+  socket.emit("interact", id, 0);
+  await socket.timeout(timeout).emitWithAck("ping");
+  expect(instance.vault.inventory.getCountById("ironBar")).toBe(0);
+  expect(instance.inventory.getCountById("rustySword")).toBe(1);
+  instance.inventory.add(new ItemInstance("ironBar", 1), true);
+  socket.emit("move", "north-road-1");
+  socket.emit("interact", id, 0);
+  await socket.timeout(timeout).emitWithAck("ping");
+  expect(session.interactions).toEqual([]);
+  expect(instance.inventory.getCountById("ironBar")).toBe(1);
+  expect(instance.inventory.getCountById("rustySword")).toBe(1);
+});
+
+test("a dungeon reset evacuates players, clears stale maps and replaces the entrance", async () => {
+  const { socket, instance, session } = await play("Alice");
+  const rooms = world.run(getLocations);
+  const gate = rooms["dungeon-entrance"];
+  const id = Array.from(gate.exits).find((exit) => exit.startsWith("dungeon-"))!;
+  const oldRoom = rooms[id];
+  world.run(() => {
+    rooms.docks.exit(instance);
+    oldRoom.enter(instance);
+    session.map.addLocation(id);
+    session.map.visited[id] = true;
+    session.interactions.push({ entityId: new ObjectId(), type: "logOnly" });
+  });
+  await socket.timeout(timeout).emitWithAck("ping");
+  const previous = session.map;
+  world.run(regenerateDungeon);
+  const state = await snapshot(socket);
+  expect(state.location.id).toBe(gate.id);
+  expect(gate.entities.has(instance)).toBe(true);
+  expect(oldRoom.entities.has(instance)).toBe(false);
+  expect(session.map).not.toBe(previous);
+  expect(state.map.visited[id]).toBeUndefined();
+  expect(state.interactions).toEqual([]);
+  expect(server.sockets.adapter.rooms.get(id)?.has(socket.id!)).toBeFalsy();
+  expect(server.sockets.adapter.rooms.get(gate.id)?.has(socket.id!)).toBe(true);
+  const exits = Array.from(gate.exits).filter((exit) => exit.startsWith("dungeon-"));
+  expect(exits).toHaveLength(1);
+  expect(rooms[exits[0]]).not.toBe(oldRoom);
+  expect(rooms[exits[0]].exits.has(gate.id)).toBe(true);
+});
+
+test("guild membership can only be revoked by the owner for a current member", async () => {
+  const alice = await play("Alice");
+  const bob = await play("Bob");
+  const other = await play("Charlie");
+  const guild = new Guild(alice.instance._id, [alice.instance._id, bob.instance._id]);
+  const otherGuild = new Guild(other.instance._id, [other.instance._id]);
+  alice.instance.guildId = guild._id;
+  bob.instance.guildId = guild._id;
+  other.instance.guildId = otherGuild._id;
+  await world.run(async () => {
+    await Guild.upsert(guild);
+    await Guild.upsert(otherGuild);
+  });
+  const guildId = guild._id.toString();
+  bob.socket.emit("kickGuildMember", guildId, alice.instance._id.toString());
+  alice.socket.emit("kickGuildMember", guildId, other.instance._id.toString());
+  await Promise.all([snapshot(bob.socket), snapshot(alice.socket)]);
+  expect(alice.instance.guildId?.equals(guild._id)).toBe(true);
+  expect(other.instance.guildId?.equals(otherGuild._id)).toBe(true);
+  expect(bob.instance.guildId?.equals(guild._id)).toBe(true);
+
+  const removed = new Promise<string>((resolve) => {
+    bob.socket.on("addMessage", (message) => {
+      if (message.includes("You have been kicked")) resolve(message);
+    });
+  });
+  alice.socket.emit("kickGuildMember", guildId, bob.instance._id.toString());
+  expect(await removed).toContain(guild.name);
+  expect(bob.instance.guildId).toBeUndefined();
+  const saved = await world.run(() => Guild.fromId(guild._id));
+  expect(saved?.members.map((id) => id.toString())).toEqual([alice.instance._id.toString()]);
+});
+
+test("a stale ability command cannot affect an entity in a different room", async () => {
+  const { socket, instance } = await play("Alice");
+  const bob = await play("Bob");
+  const { ability, source } = world.run(() => {
+    instance.inventory.add(new ItemInstance("healthPotion5", 2));
+    const potion = instance.inventory.getById("healthPotion5")!;
+    return instance.getAbilities().find((entry) => entry.source === potion)!;
+  });
+  bob.socket.emit("move", "town-square");
+  await bob.socket.timeout(timeout).emitWithAck("ping");
+  const health = bob.instance.getMaxHealth() - 5;
+  bob.instance.health = health;
+  socket.emit("activateAbility", ability.name, getAbilitySourceName(source), [bob.instance._id.toString()]);
+  await socket.timeout(timeout).emitWithAck("ping");
+  expect(bob.instance.health).toBe(health);
+  expect(instance.inventory.getCountById("healthPotion5")).toBe(2);
 });

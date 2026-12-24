@@ -32,6 +32,7 @@ function resetPlayerMaps() {
     if (!socket.data.session) {
       continue;
     }
+    socket.data.session.interactions = [];
     socket.data.session.map = new LocationMap();
   }
 }
@@ -44,6 +45,7 @@ function removeOldDungeon() {
 
     for (const entity of Array.from(location.entities)) {
       if (entity.definitionId === "player") {
+        location.exit(entity);
         getLocations()["dungeon-entrance"].enter(entity);
       }
     }

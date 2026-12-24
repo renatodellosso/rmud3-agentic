@@ -100,12 +100,14 @@ export default class LocationMap {
         exitLoc.globalCoords[1],
       ];
 
-      if (this.exits[id]!.includes(exitPos)) continue;
-
       this.exits[id]!.push(exitPos);
-
-      if (this.exits[exit]) this.exits[exit]!.push(exitPos);
-      else this.addLocation(exit, false);
+      if (this.exits[exit]) {
+        this.exits[exit]!.push([
+          location.floor.depth + 1,
+          location.globalCoords[0],
+          location.globalCoords[1],
+        ]);
+      } else this.addLocation(exit, false);
     }
   }
 

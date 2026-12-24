@@ -30,7 +30,9 @@ export default function reforgeInteraction(
 
   const inventory = player.getCraftingInventory();
 
-  if (typeof action !== "number") return interaction;
+  if (!Number.isSafeInteger(action) || action < 0 || action >= player.equipment.items.length) {
+    return interaction;
+  }
   else {
     if (
       !inventory.getById("money") ||

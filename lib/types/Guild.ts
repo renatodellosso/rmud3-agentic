@@ -30,8 +30,9 @@ export default class Guild {
     }
 
     if (typeof window === "undefined") {
-      const func = require("../getCollectionManager").default;
-      const collectionManager = func();
+      const { default: func } = await import("../getCollectionManager");
+      const { getWorldDb } = await import("../getMongoClient");
+      const collectionManager = func(await getWorldDb());
       const guildCollection = collectionManager.getCollection(
         CollectionId.Guilds
       );
@@ -50,16 +51,16 @@ export default class Guild {
     return undefined;
   }
 
-  static upsert(guild: Guild) {
+  static async upsert(guild: Guild) {
     if (typeof window === "undefined") {
-      const func = require("../getCollectionManager").default;
-      console.log(func);
-      const collectionManager = func();
+      const { default: func } = await import("../getCollectionManager");
+      const { getWorldDb } = await import("../getMongoClient");
+      const collectionManager = func(await getWorldDb());
       const guildCollection = collectionManager.getCollection(
         CollectionId.Guilds
       );
 
-      guildCollection.upsert(guild);
+      await guildCollection.upsert(guild);
     }
     return undefined;
   }

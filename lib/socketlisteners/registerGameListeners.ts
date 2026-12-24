@@ -1,3 +1,4 @@
+import { getValidTargets } from "lib/entityutils";
 import { gameDate } from "lib/gameTimers";
 import getLocations from "lib/locations";
 import { getAbilitySourceName } from "lib/types/Ability";
@@ -10,7 +11,7 @@ import {
 import { Targetable } from "lib/types/types";
 import entities from "lib/gamedata/entities";
 import { getIo } from "lib/ClientFriendlyIo";
-import { restoreFieldsAndMethods, savePlayer } from "lib/utils";
+import { getFromOptionalFunc, restoreFieldsAndMethods, savePlayer } from "lib/utils";
 import { EJSON, ObjectId } from "bson";
 import { ItemInstance } from "lib/types/item";
 import { ContainerInstance } from "lib/types/entities/container";
@@ -28,8 +29,9 @@ export default function registerGameListeners(socket: TypedSocket) {
 
     if (player.instance.health <= 0) return;
 
-    console.log(">>>>>>>>>>>>> MOVING MOVING MOVING");
 
+    const current = getLocations()[player.instance.location];
+    if (!current.exits.has(exitId) || !getLocations()[exitId]) return;
     player.instance.move(exitId);
 
     const session = socket.data.session!;
@@ -60,37 +62,21 @@ export default function registerGameListeners(socket: TypedSocket) {
         return;
       }
 
-      // Find source
-      const source = abilities.find(
-        (a) => getAbilitySourceName(a.source) === sourceName
-      )?.source;
+      const { source } = ability;
+      if (gameDate() < source.canActAt || player.instance.health <= 0) return;
+      const count = getFromOptionalFunc(ability.ability.getTargetCount, player.instance, source);
+      if (targetIds.length !== count || new Set(targetIds).size !== count) return;
 
-      if (!source) {
-        console.error(
-          `Source ${sourceName} not found for ability ${abilityName} for player ${player.instance.name}`
+      const room = getLocations()[player.instance.location];
+      const validTargets = getValidTargets(player.instance, ability);
+      const targets: Targetable[] = [];
+      for (const id of targetIds) {
+        const target = validTargets.find((candidate) =>
+          candidate === room ? id === room.id : "_id" in candidate && candidate._id.toString() === id
         );
-        return;
+        if (!target) return;
+        targets.push(target);
       }
-
-      if (gameDate() < source.canActAt || player.instance.health <= 0) {
-        return;
-      }
-
-      // Find targets
-      const location = getLocations()[player.instance.location];
-      const targets = targetIds
-        .map((id) => {
-          if (id === location.id) {
-            return location;
-          }
-
-          for (const creature of Array.from(location.entities)) {
-            if (creature._id.equals(id)) {
-              return creature;
-            }
-          }
-        })
-        .filter((t) => t != undefined) as Targetable[];
 
       player.instance.activateAbility(ability.ability, targets, source);
 
@@ -105,7 +91,7 @@ export default function registerGameListeners(socket: TypedSocket) {
         (i) => i.entityId.toString() === entityId
       )
     ) {
-      throw new Error(`Interaction with entity ID ${entityId} already exists.`);
+      return;
     }
 
     const player = getPlayer(socket);
@@ -117,17 +103,13 @@ export default function registerGameListeners(socket: TypedSocket) {
     ).find((e) => e._id.toString() === entityId);
 
     if (!entity) {
-      throw new Error(
-        `Entity with ID ${entityId} not found in location ${player.instance.location}.`
-      );
+      return;
     }
 
     const def = entities[entity.definitionId];
 
     if (!def.interact) {
-      throw new Error(
-        `Entity with ID ${entityId} does not have an interact method defined.`
-      );
+      return;
     }
 
     const interaction = await def.interact(
@@ -137,7 +119,11 @@ export default function registerGameListeners(socket: TypedSocket) {
       undefined
     );
 
-    if (interaction) socket.data.session!.interactions.push(interaction);
+    if (interaction &&
+        player.instance.location === entity.location &&
+        !socket.data.session!.interactions.some((open) => open.entityId.equals(entity._id))) {
+      socket.data.session!.interactions.push(interaction);
+    }
 
     getIo().updateGameState(player.instance._id.toString());
   });
@@ -156,20 +142,19 @@ export default function registerGameListeners(socket: TypedSocket) {
     );
 
     if (!entity) {
-      throw new Error(`Entity with ID ${entityId} not found in location.`);
+      return;
     }
 
     if (!interaction) {
-      throw new Error(`No interaction found for entity with ID ${entityId}.`);
+      return;
     }
 
     const def = entities[entity.definitionId];
     if (!def.interact) {
-      throw new Error(
-        `Entity with ID ${entityId} does not have an interact method defined.`
-      );
+      return;
     }
 
+    if (typeof action === "number" && (!Number.isSafeInteger(action) || action < 0)) return;
     const newInteraction = await def.interact(
       entity,
       player.instance,
@@ -177,6 +162,8 @@ export default function registerGameListeners(socket: TypedSocket) {
       action
     );
 
+    if (player.instance.location !== entity.location ||
+        !socket.data.session!.interactions.includes(interaction)) return;
     if (newInteraction) {
       const index = socket.data.session!.interactions.findIndex(
         (i) => i.entityId.toString() === entityId
@@ -201,22 +188,12 @@ export default function registerGameListeners(socket: TypedSocket) {
       player.instance.equipment.items.length >=
       player.instance.equipment.getCapacity(player.instance)
     ) {
-      throw new Error(
-        `Cannot equip item ${item.definitionId}: Equipment is full.`
-      );
+      return;
     }
 
+    if (!item || !player.instance.inventory.get(item)) return;
     if (!player.instance.equipment.canEquip(player.instance, item)) {
-      throw new Error(
-        `Item ${item.definitionId} cannot be equipped by player ${player.instance.name}.`
-      );
-    }
-
-    // Check if the item is in the player's inventory
-    if (!player.instance.inventory.get(item)) {
-      throw new Error(
-        `Item ${item.definitionId} not found in player's inventory.`
-      );
+      return;
     }
 
     player.instance.equipment.equip(
@@ -248,12 +225,12 @@ export default function registerGameListeners(socket: TypedSocket) {
     if (player.instance.health <= 0) return;
 
     // Check if the item is equipped
-    if (!player.instance.equipment.isEquipped(item)) {
-      throw new Error(`Item ${item.definitionId} is not equipped.`);
+    if (!item || !player.instance.equipment.isEquipped(item)) {
+      return;
     }
 
     if (!player.instance.equipment.unequip(item)) {
-      throw new Error(`Failed to unequip item ${item.definitionId}.`);
+      return;
     }
 
     player.instance.inventory.add(
@@ -266,7 +243,13 @@ export default function registerGameListeners(socket: TypedSocket) {
   });
 
   socket.on("dropItem", (itemEjson) => {
-    const item = EJSON.parse(itemEjson) as ItemInstance;
+    let item: ItemInstance;
+    try {
+      item = EJSON.parse(itemEjson) as ItemInstance;
+    } catch {
+      return;
+    }
+    if (!item || !Number.isSafeInteger(item.amount) || item.amount <= 0) return;
 
     const player = getPlayer(socket);
 
@@ -275,20 +258,18 @@ export default function registerGameListeners(socket: TypedSocket) {
     const location = getLocations()[player.instance.location];
 
     if (!player.instance.inventory.get(item)) {
-      throw new Error(`Item ${item.definitionId} not found in inventory.`);
+      return;
     }
 
     if (item.amount <= 0) {
-      throw new Error(
-        `Cannot drop item ${item.definitionId} with non-positive amount.`
-      );
+      return;
     }
 
     const foundItem = EJSON.parse(
       EJSON.stringify(player.instance.inventory.get(item))
     ) as ItemInstance;
     if (!foundItem) {
-      throw new Error(`Item ${item.definitionId} not found in inventory.`);
+      return;
     }
 
     restoreFieldsAndMethods(
@@ -356,33 +337,32 @@ export default function registerGameListeners(socket: TypedSocket) {
     );
 
     if (!kickee) {
-      throw new Error(`Player with ID ${memberId} not found.`);
+      return;
     }
 
     const guild = await Guild.fromId(new ObjectId(guildId));
 
     if (!guild) {
-      throw new Error(`Guild with ID ${guildId} not found.`);
+      return;
     }
 
     if (!guild.members.some((id) => id.equals(kicker.instance._id))) {
-      throw new Error(
-        `Player ${kicker.instance.name} is not a member of the guild ${guild.name}.`
-      );
+      return;
     }
 
     if (!guild.owner || !kicker.instance._id.equals(guild.owner)) {
-      throw new Error(
-        `Player ${kicker.instance.name} is not the owner of the guild ${guild.name}.`
-      );
+      return;
     }
+
+    if (!kickee.guildId?.equals(guild._id) || kickee._id.equals(guild.owner) ||
+        !guild.members.some((member) => member.equals(kickee._id))) return;
 
     kickee.guildId = undefined;
     guild.members = guild.members.filter(
       (member) => !member.equals(kickee._id)
     );
 
-    Guild.upsert(guild);
+    await Guild.upsert(guild);
     savePlayer(kickee);
 
     const io = getIo();
@@ -419,7 +399,7 @@ export default function registerGameListeners(socket: TypedSocket) {
     const location = getLocations()[player.instance.location];
 
     if (!location) {
-      throw new Error(`Location not found for player ${player.instance.name}.`);
+      return;
     }
 
     const containers = Array.from(location.entities).filter(
@@ -452,17 +432,17 @@ export default function registerGameListeners(socket: TypedSocket) {
     );
 
     if (!interaction || !interaction.recipes) {
-      throw new Error(`No interaction found for entity with ID ${entityId}.`);
+      return;
     }
 
-    if (recipeIndex < 0 || recipeIndex >= interaction.recipes.length) {
-      throw new Error(`Recipe index ${recipeIndex} is out of bounds.`);
+    if (!Number.isInteger(recipeIndex) || recipeIndex < 0 || recipeIndex >= interaction.recipes.length) {
+      return;
     }
 
     const recipe = interaction.recipes[recipeIndex];
 
     if (!recipe) {
-      throw new Error(`Recipe at index ${recipeIndex} not found.`);
+      return;
     }
 
     player.instance.pinnedRecipe = recipe;
