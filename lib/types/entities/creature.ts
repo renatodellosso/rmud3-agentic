@@ -339,8 +339,9 @@ export class CreatureInstance extends EntityInstance {
 
     let inventory = new DirectInventory();
 
-    if (this.getDef().lootTable) {
-      const rolledInventory: ItemInstance[] = this.getDef().lootTable.roll();
+    const lootTable = this.getDef().lootTable;
+    if (lootTable?.entries.length) {
+      const rolledInventory = lootTable.roll();
 
       for (const rolledItem of rolledInventory) {
         inventory.add(rolledItem);
