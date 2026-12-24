@@ -1,3 +1,4 @@
+import type { ManualGameClock } from "./gameTimers";
 import type { AsyncLocalStorage } from "node:async_hooks";
 import type Rand from "rand-seed";
 import type { LocationId } from "./gamedata/rawLocations";
@@ -10,12 +11,15 @@ export class WorldState {
   readonly services = new Map<SingletonId, unknown>();
   readonly pendingSaves = new Set<Promise<void>>();
   readonly timers = new Set<ReturnType<typeof setTimeout>>();
+  elapsedMs = 0;
+  stopTicks?: () => void;
   rng?: Rand;
   closed = false;
 
   constructor(
     readonly io?: ClientFriendlyIo,
     readonly inMemory = false,
+    readonly manualClock?: ManualGameClock,
   ) {}
 }
 

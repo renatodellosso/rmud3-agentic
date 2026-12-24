@@ -1,17 +1,33 @@
-// Run after pnpm build with NODE_ENV=production node --import tsx --test tests/server.lifecycle.ts
+/** @jest-environment node */
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
+import { createRequire } from "node:module";
+import { promisify } from "node:util";
 import { createServer } from "node:http";
 import { AddressInfo } from "node:net";
-import { test } from "node:test";
 import { io } from "socket.io-client";
 import { ObjectId } from "bson";
 import getSessionManager from "../lib/SessionManager";
 import { gameRandom } from "../lib/gameRandom";
 import { createGameServer } from "../server";
 
-test("failed startup releases the world and a stopped port can be reused", { timeout: 15000 }, async () => {
+// The production request handler needs a build, including in the separate CI test job.
+beforeAll(async () => {
+  if (!existsSync(".next/BUILD_ID")) {
+    const cli = createRequire(import.meta.url).resolve("next/dist/bin/next");
+    await promisify(execFile)(process.execPath, [cli, "build"], {
+      env: { ...process.env, NODE_ENV: "production" },
+    });
+  }
+}, 120000);
+
+test("failed startup releases the world and a stopped port can be reused", async () => {
   const blocker = createServer();
-  await new Promise<void>((resolve) => blocker.listen(0, resolve));
+  await new Promise<void>((resolve, reject) => {
+    blocker.once("error", reject);
+    blocker.listen(0, resolve);
+  });
   const port = (blocker.address() as AddressInfo).port;
   const options = { port, dev: false, discord: false, seed: "restart" };
   try {
@@ -58,4 +74,4 @@ test("failed startup releases the world and a stopped port can be reused", { tim
       await game.stop();
     }
   }
-});
+}, 15000);

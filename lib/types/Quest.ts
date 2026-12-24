@@ -1,3 +1,4 @@
+import { gameNow } from "lib/gameTimers";
 import { CreatureId, creatures } from "lib/gamedata/entities";
 import { ItemGroup } from "./Recipe";
 import items, { ItemId } from "lib/gamedata/items";
@@ -28,7 +29,7 @@ export default Quest;
 
 export function questToString(quest: Quest): string {
   let msg = `Level ${quest.level} ${quest.type} Quest - expires in ${new Date(
-    quest.expiresAt.getTime() - Date.now()
+    quest.expiresAt.getTime() - gameNow()
   )
     .toISOString()
     .substring(11, 19)}\n`;

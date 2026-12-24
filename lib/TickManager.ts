@@ -1,124 +1,42 @@
-import { regenerateDungeon } from "./dungeongeneration/regenerateDungeon";
-import { getIo } from "./ClientFriendlyIo";
-import getLocations from "./locations";
-import { EntityInstance } from "./types/entity";
-import { setSingleton } from "./utils";
-import { generateDailyQuests, getDailyQuests } from "./questutils";
+import type { ManualGameClock } from "./gameTimers";
+import { tick } from "./simulation";
+import { currentWorld } from "./worldState";
 
-const TICK_INTERVAL = 1000; // 1 second
-const REGENERATE_DUNGEON_INTERVAL = 30 * 60 * 1000; // 30 minutes
+const TICK_INTERVAL_MS = 1000;
 
-export function startTicking() {
-  let lastTick = new Date().getTime();
-  let tickCount = 0;
-
-  const ticks = setInterval(() => {
-    const shouldLog = tickCount % 60 === 0;
-
-    if (shouldLog) console.time("Tick");
-
-    const now = new Date().getTime();
-    const delta = (now - lastTick) / 1000;
-
-    lastTick = now;
-
-    const locationsWithPlayers = getLocationsByIfTheyHavePlayers();
-
-    const toTick: EntityInstance[] = [];
-
-    for (const location of Object.values(getLocations())) {
-      // If there are no players in this location or adjacent locations, don't tick entities here
-      if (
-        !locationsWithPlayers[location.id] &&
-        !Array.from(location.exits).some((e) => locationsWithPlayers[e])
-      ) {
-        continue;
-      }
-
-      for (const creature of Array.from(location.entities)) {
-        toTick.push(creature);
-      }
-    }
-
-    for (const creature of toTick) {
-      try {
-        creature.tick(delta);
-      } catch (error) {
-        console.error(
-          `Error ticking creature ${creature._id} (${creature.definitionId}) in location ${creature.location}:`,
-          error
-        );
-      }
-    }
-
-    if (shouldLog) {
-      console.log(`Ticked ${toTick.length} creatures`);
-      console.timeEnd("Tick");
-    }
-
-    tickCount++;
-  }, TICK_INTERVAL);
-
-  let dungeonRegenerationCounter = 0;
-  const regeneration = setInterval(() => {
-    dungeonRegenerationCounter += TICK_INTERVAL;
-
-    setSingleton(
-      "minutesTillDungeonRegeneration",
-      Math.floor(
-        (REGENERATE_DUNGEON_INTERVAL - dungeonRegenerationCounter) / 1000 / 60
-      )
-    );
-
-    if (
-      dungeonRegenerationCounter ===
-      REGENERATE_DUNGEON_INTERVAL - 5 * 60 * 1000
-    ) {
-      getIo().sendMsgToAll(
-        ">>> NOTICE: The dungeon will be regenerated in 5 minutes."
-      );
-      return;
-    }
-
-    if (
-      dungeonRegenerationCounter ===
-      REGENERATE_DUNGEON_INTERVAL - 60 * 1000
-    ) {
-      getIo().sendMsgToAll(
-        ">>> NOTICE: The dungeon will be regenerated in 1 minute."
-      );
-      return;
-    }
-
-    if (dungeonRegenerationCounter < REGENERATE_DUNGEON_INTERVAL) {
-      return;
-    }
-
-    const io = getIo();
-    io.sendMsgToAll(">>> Dungeon regeneration in progress...");
-
-    regenerateDungeon();
-
-    io.sendMsgToAll(">>> Dungeon regeneration complete.");
-    dungeonRegenerationCounter = 0;
-  }, TICK_INTERVAL);
-
-  const quests = setInterval(generateDailyQuests, 2 * 60 * 60 * 1000);
-  return () => {
-    clearInterval(ticks);
-    clearInterval(regeneration);
-    clearInterval(quests);
+export function scheduleManualTicks(clock: ManualGameClock) {
+  const step = () => {
+    clock.schedule(step, TICK_INTERVAL_MS);
+    tick(TICK_INTERVAL_MS / 1000);
   };
+  clock.schedule(step, TICK_INTERVAL_MS);
 }
 
-function getLocationsByIfTheyHavePlayers() {
-  const locationsByPlayer: { [locationId: string]: boolean } = {};
+export function startTicking() {
+  const world = currentWorld();
+  if (world.manualClock) throw new Error("Manual worlds advance without an interval");
+  if (world.stopTicks) throw new Error("World is already ticking");
 
-  for (const location of Object.values(getLocations())) {
-    locationsByPlayer[location.id] = Array.from(location.entities).some(
-      (e) => e.definitionId === "player"
-    );
+  let lastTick = performance.now();
+  let tickCount = 0;
+  const timer = setInterval(() => {
+    const now = performance.now();
+    const deltaSeconds = (now - lastTick) / 1000;
+    lastTick = now;
+
+    const shouldLog = tickCount++ % 60 === 0;
+    if (shouldLog) console.time("Tick");
+    const count = tick(deltaSeconds);
+    if (shouldLog) {
+      console.log(`Ticked ${count} creatures`);
+      console.timeEnd("Tick");
+    }
+  }, TICK_INTERVAL_MS);
+
+  function stop() {
+    clearInterval(timer);
+    if (world.stopTicks === stop) world.stopTicks = undefined;
   }
-
-  return locationsByPlayer;
+  world.stopTicks = stop;
+  return stop;
 }

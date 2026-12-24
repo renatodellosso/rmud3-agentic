@@ -1,3 +1,4 @@
+import { gameDate, gameNow } from "lib/gameTimers";
 import entities, { CreatureId } from "lib/gamedata/entities";
 import { Targetable } from "lib/types/types";
 import { LootTable } from "lib/types/LootTable";
@@ -38,8 +39,8 @@ export type CreatureDefinition = EntityDefinition & {
 export class CreatureInstance extends EntityInstance {
   health: number = undefined as unknown as number;
 
-  canActAt: Date = new Date();
-  lastActedAt: Date = new Date();
+  canActAt: Date = gameDate();
+  lastActedAt: Date = gameDate();
 
   statusEffects: StatusEffectInstance[] = [];
 
@@ -376,8 +377,8 @@ export class CreatureInstance extends EntityInstance {
 
     const location = getLocations()[this.location];
 
-    this.lastActedAt = new Date();
-    this.canActAt = new Date();
+    this.lastActedAt = gameDate();
+    this.canActAt = gameDate();
 
     let cooldown = getFromOptionalFunc(ability.getCooldown, this, source);
     for (const provider of this.getStatAndAbilityProviders()) {
@@ -407,7 +408,7 @@ export class CreatureInstance extends EntityInstance {
     const expiredEffects: StatusEffectInstance[] = [];
 
     for (const effect of this.statusEffects) {
-      if (effect.expiresAt.getTime() <= Date.now()) {
+      if (effect.expiresAt.getTime() <= gameNow()) {
         expiredEffects.push(effect);
       } else {
         newEffects.push(effect);
@@ -475,7 +476,7 @@ export class CreatureInstance extends EntityInstance {
               ? statusEffects[effect.id].maxStrength!
               : effect.strength
           ),
-          new Date(Date.now() + effect.duration * 1000)
+          new Date(gameNow() + effect.duration * 1000)
         )
       );
       return;
@@ -485,7 +486,7 @@ export class CreatureInstance extends EntityInstance {
       case StatusEffectStacking.AddStrengthMaxDuration:
         newStrength = existing.strength + effect.strength;
         newDuration = Math.max(
-          existing.expiresAt.getTime() - Date.now(),
+          existing.expiresAt.getTime() - gameNow(),
           effect.duration * 1000
         );
         existing.strength = Math.min(
@@ -494,31 +495,31 @@ export class CreatureInstance extends EntityInstance {
             ? statusEffects[effect.id].maxStrength!
             : newStrength
         );
-        existing.expiresAt.setTime(Date.now() + newDuration);
+        existing.expiresAt.setTime(gameNow() + newDuration);
         break;
       case StatusEffectStacking.AddDurationMaxStrength:
         newStrength = Math.max(existing.strength, effect.strength);
         newDuration =
-          existing.expiresAt.getTime() - Date.now() + effect.duration * 1000;
+          existing.expiresAt.getTime() - gameNow() + effect.duration * 1000;
         existing.strength = Math.min(
           newStrength,
           statusEffects[effect.id].maxStrength
             ? statusEffects[effect.id].maxStrength!
             : newStrength
         );
-        existing.expiresAt.setTime(Date.now() + newDuration);
+        existing.expiresAt.setTime(gameNow() + newDuration);
         break;
       case StatusEffectStacking.AddStrengthAndDuration:
         newStrength = existing.strength + effect.strength;
         newDuration =
-          existing.expiresAt.getTime() - Date.now() + effect.duration * 1000;
+          existing.expiresAt.getTime() - gameNow() + effect.duration * 1000;
         existing.strength = Math.min(
           newStrength,
           statusEffects[effect.id].maxStrength
             ? statusEffects[effect.id].maxStrength!
             : newStrength
         );
-        existing.expiresAt.setTime(Date.now() + newDuration);
+        existing.expiresAt.setTime(gameNow() + newDuration);
         break;
       case StatusEffectStacking.MaxStrength:
         newStrength = Math.max(existing.strength, effect.strength);
@@ -532,10 +533,10 @@ export class CreatureInstance extends EntityInstance {
         break;
       case StatusEffectStacking.MaxDuration:
         newDuration = Math.max(
-          existing.expiresAt.getTime() - Date.now(),
+          existing.expiresAt.getTime() - gameNow(),
           effect.duration * 1000
         );
-        existing.expiresAt.setTime(Date.now() + newDuration);
+        existing.expiresAt.setTime(gameNow() + newDuration);
         // Keep the existing strength
         break;
     }

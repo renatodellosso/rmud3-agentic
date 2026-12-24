@@ -1,3 +1,4 @@
+import { gameDate } from "lib/gameTimers";
 import Rand from "rand-seed";
 import { Range } from "./types/types";
 import Quest, { QuestType } from "./types/Quest";
@@ -20,7 +21,7 @@ export function generateDailyQuests() {
   setSingleton("dailyQuests", quests);
 }
 
-export function getDailyQuests(now = new Date()) {
+export function getDailyQuests(now = gameDate()) {
   // Use seeding to ensure consistent quests across server restarts
   const rng = new Rand(now.toDateString());
 
@@ -42,7 +43,7 @@ function randRangeInt(range: Range, rng: Rand): number {
   return Math.round(randRangeFloat(range, rng));
 }
 
-export function randomQuest(index: number, rng: Rand, now = new Date()): Quest {
+export function randomQuest(index: number, rng: Rand, now = gameDate()): Quest {
   const questTypes = Object.values(QuestType);
   const type = questTypes[randRangeInt([0, questTypes.length - 1], rng)];
 

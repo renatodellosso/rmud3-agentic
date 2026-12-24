@@ -1,4 +1,4 @@
-import { scheduleGameTimeout } from "lib/gameTimers";
+import { scheduleGameTimeout, gameDate } from "lib/gameTimers";
 import { ObjectId } from "bson";
 import { CreatureInstance } from "../entities/creature";
 import Inventory, { DirectInventory, MultipleInventory } from "../Inventory";
@@ -158,16 +158,16 @@ export class PlayerInstance extends CreatureInstance {
   die() {
     const corpse = super.die();
 
-    this.canActAt = new Date();
-    this.lastActedAt = new Date();
+    this.canActAt = gameDate();
+    this.lastActedAt = gameDate();
 
     for (let item of this.equipment.items) {
-      item.canActAt = new Date();
-      item.lastActedAt = new Date();
+      item.canActAt = gameDate();
+      item.lastActedAt = gameDate();
     }
     for (let item of this.inventory.items) {
-      item.canActAt = new Date();
-      item.lastActedAt = new Date();
+      item.canActAt = gameDate();
+      item.lastActedAt = gameDate();
     }
 
     switch (difficultyOptions[this.difficulty].inventoryHandlingOnDeath) {
@@ -347,13 +347,13 @@ export class PlayerInstance extends CreatureInstance {
     }
 
     if ("health" in source) {
-      this.lastActedAt = new Date();
+      this.lastActedAt = gameDate();
 
       this.canActAt.setTime(this.lastActedAt.getTime() + cooldown * 1000);
     }
 
     if ("definitionId" in source && "amount" in source) {
-      source.lastActedAt = new Date();
+      source.lastActedAt = gameDate();
 
       source.canActAt.setTime(source.lastActedAt.getTime() + cooldown * 1000);
 
@@ -415,8 +415,8 @@ export function getDefaultPlayerAndProgress(
     inventory: new DirectInventory(),
     equipment: new EquipmentHotbar(),
     health: 0,
-    canActAt: new Date(),
-    lastActedAt: new Date(),
+    canActAt: gameDate(),
+    lastActedAt: gameDate(),
   } as OmitType<PlayerInstance, Function> as PlayerInstance;
 
   restoreFieldsAndMethods(instance, new PlayerInstance());

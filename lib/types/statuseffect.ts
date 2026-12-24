@@ -1,3 +1,4 @@
+import { gameDate } from "lib/gameTimers";
 import { StatusEffectId } from "lib/gamedata/statusEffects";
 import StatAndAbilityProvider from "./StatAndAbilityProvider";
 import { CreatureInstance } from "./entities/creature";
@@ -23,8 +24,8 @@ export class StatusEffectInstance {
   definitionId: StatusEffectId;
   strength: number;
   expiresAt: Date;
-  canActAt: Date = new Date();
-  lastActedAt: Date = new Date();
+  canActAt: Date = gameDate();
+  lastActedAt: Date = gameDate();
 
   constructor(
     definitionId: StatusEffectId,

@@ -120,7 +120,7 @@ export function createGameServer(options: GameServerOptions = {}) {
   return { world, start, stop: () => stopping ??= stopAfterStart() };
 }
 
-if (require.main === module) {
+if (typeof require !== "undefined" && require.main === module) {
   const server = createGameServer();
   const reportError = (error: unknown) => {
     console.error(error);

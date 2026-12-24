@@ -25,7 +25,6 @@ export function regenerateDungeon() {
 function resetPlayerMaps() {
   const io = getRawIoSingleton();
   if (!io) {
-    console.error("No IO instance found, cannot reset player maps.");
     return;
   }
 

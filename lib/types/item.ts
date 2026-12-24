@@ -1,3 +1,4 @@
+import { gameDate } from "lib/gameTimers";
 import reforges, { ReforgeId } from "lib/gamedata/Reforges";
 import items, { ItemId } from "../gamedata/items";
 import { EquipmentSlot, ItemTag } from "./itemenums";
@@ -22,7 +23,7 @@ export class ItemInstance {
   reforge?: ReforgeId;
   guildId?: ObjectId;
   guildName?: string;
-  canActAt: Date = new Date();
+  canActAt: Date = gameDate();
   lastActedAt: Date = new Date(0);
 
   constructor(

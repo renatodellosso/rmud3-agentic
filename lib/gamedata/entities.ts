@@ -1,3 +1,4 @@
+import { gameDate } from "lib/gameTimers";
 import { WeightedTable } from "lib/types/WeightedTable";
 import { LootTable } from "lib/types/LootTable";
 import AbilityScore, {
@@ -6218,7 +6219,7 @@ const entities: Record<EntityId, EntityDefinition> = {
           ([id, status]) =>
             `- ${status.name} (1): ${getFromOptionalFunc(
               status.getDescription,
-              new StatusEffectInstance(id as StatusEffectId, 1, new Date())
+              new StatusEffectInstance(id as StatusEffectId, 1, gameDate())
             )}`
         );
 

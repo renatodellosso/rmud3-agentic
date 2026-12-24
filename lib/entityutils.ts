@@ -1,3 +1,4 @@
+import { gameDate } from "lib/gameTimers";
 import { gameRandom } from "lib/gameRandom";
 import getLocations from "./locations";
 import { AbilityWithSource } from "./types/Ability";
@@ -78,7 +79,7 @@ export function activateAbilityOnTick(
   ) => AbilityWithSource | undefined,
   skipIfLocationIsEmpty = true
 ) {
-  if (instance.canActAt > new Date()) {
+  if (instance.canActAt > gameDate()) {
     return;
   }
 

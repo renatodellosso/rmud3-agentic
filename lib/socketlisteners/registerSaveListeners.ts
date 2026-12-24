@@ -363,19 +363,24 @@ export default function registerSaveListeners(socket: TypedSocket) {
     console.log(`Player ${player?.instance.name} disconnected. Saving...`);
     savePlayer(player!.instance);
 
-    scheduleGameTimeout(() => {
-      if (playerManager.isOnline.get(player!.instance._id.toString())) return;
-      console.log(
-        `Player ${
-          player!.instance.name
-        } has been inactive for 15 seconds. Removing player entity...`
-      );
-
-      getIo().sendMsgToRoom(
-        player!.instance.location,
-        `${player!.instance.name} has disconnected.`
-      );
-      getLocations()[player!.instance.location].exit(player!.instance);
-    }, 15000);
+    scheduleDisconnectedPlayerRemoval(player.instance);
   }));
+}
+
+export function scheduleDisconnectedPlayerRemoval(instance: PlayerInstance) {
+  const playerManager = getPlayerManager();
+  scheduleGameTimeout(() => {
+    if (playerManager.isOnline.get(instance._id.toString())) return;
+    console.log(
+      `Player ${
+        instance.name
+      } has been inactive for 15 seconds. Removing player entity...`
+    );
+
+    getIo().sendMsgToRoom(
+      instance.location,
+      `${instance.name} has disconnected.`
+    );
+    getLocations()[instance.location].exit(instance);
+  }, 15000);
 }

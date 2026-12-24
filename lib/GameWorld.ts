@@ -1,6 +1,7 @@
 import ClientFriendlyIo, { DisabledIo } from "./ClientFriendlyIo";
 import { setGameSeed } from "./gameRandom";
-import { clearGameTimeouts } from "./gameTimers";
+import { scheduleManualTicks } from "./TickManager";
+import { ManualGameClock, clearGameTimeouts } from "./gameTimers";
 import type { CollectionManager } from "./getCollectionManager";
 import { closeMongoClient } from "./getMongoClient";
 import { generateDailyQuests } from "./questutils";
@@ -10,6 +11,8 @@ import { runInWorld, WorldState } from "./worldState";
 
 interface WorldOptions {
   seed?: string;
+  /** Start a manually driven world at this date or Unix timestamp in milliseconds. */
+  startTime?: Date | number;
   io?: ClientFriendlyIo;
   persistence?: "memory" | "mongo";
 }
@@ -20,6 +23,9 @@ export function createGameWorld(options: WorldOptions = {}) {
   const state = new WorldState(
     options.io ?? new DisabledIo(),
     options.persistence !== "mongo",
+    options.startTime === undefined
+      ? undefined
+      : new ManualGameClock(Number(options.startTime)),
   );
   let closing: Promise<void> | undefined;
 
@@ -35,10 +41,19 @@ export function createGameWorld(options: WorldOptions = {}) {
       if (getSingleton("dungeon")) throw new Error("World already initialized");
       setupLocations();
       generateDailyQuests();
+      if (state.manualClock) scheduleManualTicks(state.manualClock);
+    });
+  }
+
+  function advance(milliseconds: number) {
+    run(() => {
+      if (!state.manualClock) throw new Error("Set startTime to use manual time");
+      state.manualClock.advance(milliseconds);
     });
   }
 
   async function dispose() {
+    state.stopTicks?.();
     clearGameTimeouts();
     try {
       await drainPlayerSaves();
@@ -58,6 +73,7 @@ export function createGameWorld(options: WorldOptions = {}) {
   return {
     run,
     initialize,
+    advance,
     close: () => closing ??= run(dispose),
   };
 }

@@ -1,3 +1,4 @@
+import { gameDate } from "lib/gameTimers";
 import getLocations from "lib/locations";
 import { getAbilitySourceName } from "lib/types/Ability";
 import { LocationId } from "lib/gamedata/rawLocations";
@@ -71,7 +72,7 @@ export default function registerGameListeners(socket: TypedSocket) {
         return;
       }
 
-      if (new Date() < source.canActAt || player.instance.health <= 0) {
+      if (gameDate() < source.canActAt || player.instance.health <= 0) {
         return;
       }
 
