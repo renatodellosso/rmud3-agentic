@@ -1,3 +1,4 @@
+import { setGameSeed } from "lib/gameRandom";
 import floors from "lib/dungeongeneration/Floors";
 import generateDungeonLayout, {
   expand2DArray,
@@ -17,9 +18,12 @@ describe(generateDungeonLayout.name, () => {
   const ROOM_COUNT = [5, 100];
   const REACHABLE_ROOM_PERCENTAGE = 0.5;
 
+  afterEach(() => setGameSeed(undefined));
+
   test.each(Array.from({ length: TRIALS }, (_, i) => i + 1))(
-    "valid depths, floors, rooms, exits and reachability (trial %i)",
-    () => {
+    "valid depths, floors, rooms, exits and reachability (seed %i)",
+    (seed) => {
+      setGameSeed(String(seed));
       const dungeon = generateDungeonLayout();
       checkDepths(dungeon);
       checkDefinitions(dungeon);

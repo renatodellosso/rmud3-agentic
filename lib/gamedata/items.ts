@@ -1,3 +1,4 @@
+import { gameRandom } from "lib/gameRandom";
 import {
   ConsumableDefinition,
   EquipmentDefinition,
@@ -1895,7 +1896,7 @@ const items: Record<ItemId, ItemDefinition> = Object.freeze({
               return false;
             }
 
-            const corpse = corpses[Math.floor(Math.random() * corpses.length)];
+            const corpse = corpses[Math.floor(gameRandom() * corpses.length)];
             target.entities.delete(corpse);
 
             const skeleton = new CreatureInstance("skeleton", target.id);

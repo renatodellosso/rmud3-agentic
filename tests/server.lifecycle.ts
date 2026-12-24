@@ -4,25 +4,30 @@ import { createServer } from "node:http";
 import { AddressInfo } from "node:net";
 import { test } from "node:test";
 import { io } from "socket.io-client";
+import { gameRandom } from "../lib/gameRandom";
 import { createGameServer } from "../server";
 
 test("failed startup releases the world and a stopped port can be reused", { timeout: 15000 }, async () => {
   const blocker = createServer();
   await new Promise<void>((resolve) => blocker.listen(0, resolve));
   const port = (blocker.address() as AddressInfo).port;
-  const options = { port, dev: false, discord: false };
+  const options = { port, dev: false, discord: false, seed: "restart" };
   try {
     await assert.rejects(createGameServer(options).start(), { code: "EADDRINUSE" });
   } finally {
     await new Promise<void>((resolve) => blocker.close(() => resolve()));
   }
 
+  let initialRolls: number[] | undefined;
   for (let cycle = 0; cycle < 2; cycle++) {
     const game = createGameServer(options);
     try {
       const ready = game.start();
       assert.equal(game.start(), ready);
       assert.deepEqual(await ready, { port, socketPort: port });
+      const rolls = Array.from({ length: 5 }, gameRandom);
+      initialRolls ??= rolls;
+      assert.deepEqual(rolls, initialRolls);
       const url = `http://localhost:${port}`;
       const response = await fetch(url + "/");
       assert.ok(response.ok);

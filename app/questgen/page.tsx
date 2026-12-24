@@ -2,7 +2,7 @@
 
 import { getDailyQuests, randomQuest } from "lib/questutils";
 import Quest, { questToString } from "lib/types/Quest";
-import Rand from "rand-seed";
+import { getGameRng } from "lib/gameRandom";
 import { useEffect, useState } from "react";
 
 export default function QuestGen() {
@@ -15,7 +15,7 @@ export default function QuestGen() {
 
   function generateNewQuests() {
     const newQuests: Quest[] = [];
-    const rand = new Rand(new Date().toISOString());
+    const rand = getGameRng();
     for (let i = 0; i < 5; i++) {
       newQuests.push(randomQuest(i, rand));
     }

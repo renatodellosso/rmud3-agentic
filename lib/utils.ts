@@ -1,3 +1,4 @@
+import { gameRandom } from "lib/gameRandom";
 import { ItemInstance } from "./types/item";
 import { PlayerInstance } from "./types/entities/player";
 import { OptionalFunc, Targetable } from "./types/types";
@@ -167,15 +168,15 @@ export function setSingleton<T>(name: SingletonId, value: T): void {
 }
 
 export function randInRangeInt(min: number, max: number): number {
-  return Math.floor(Math.random() * (max - min + 1)) + min;
+  return Math.floor(gameRandom() * (max - min + 1)) + min;
 }
 
 export function randInRangeFloat(min: number, max: number): number {
-  return Math.random() * (max - min) + min;
+  return gameRandom() * (max - min) + min;
 }
 
 export function chance(percentage: number): boolean {
-  return Math.random() < percentage;
+  return gameRandom() < percentage;
 }
 
 export function getFromOptionalFunc<TReturn, TArgs extends any[]>(

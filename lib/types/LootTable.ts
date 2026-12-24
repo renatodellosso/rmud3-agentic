@@ -1,3 +1,4 @@
+import { gameRandom } from "lib/gameRandom";
 import { ItemId } from "lib/gamedata/items";
 import { ItemInstance } from "./item";
 import { WeightedTable } from "./WeightedTable";
@@ -20,13 +21,11 @@ export class LootTable {
       throw new Error("Cannot roll on an empty loot table");
     }
 
-    const roll = Math.random();
-
     let rolledItems: ItemInstance[] = [];
 
     for (const entry of this.entries) {
       for (let i = 0; i < entry.amount; i++) {
-        if (Math.random() <= entry.chance) {
+        if (gameRandom() <= entry.chance) {
           let rolledItem = entry.item.roll();
 
           rolledItems.push(

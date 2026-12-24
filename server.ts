@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { setGameSeed } from "lib/gameRandom";
 import { createServer, Server } from "http";
 import { AddressInfo } from "net";
 import next from "next";
@@ -15,6 +17,7 @@ import { CollectionManager } from "lib/getCollectionManager";
 import locations from "lib/locations";
 
 interface GameServerOptions {
+  seed?: string;
   port?: number;
   socketPort?: number;
   dev?: boolean;
@@ -75,6 +78,7 @@ export function createGameServer(options: GameServerOptions = {}) {
     ] as const) {
       setSingleton(key, undefined);
     }
+    setGameSeed(undefined);
     active = false;
     if (errors.length) throw new AggregateError(errors, "Game server shutdown failed");
   }
@@ -89,6 +93,9 @@ export function createGameServer(options: GameServerOptions = {}) {
       app = next({ dev, turbopack: dev });
       await app.prepare();
       const handle = app.getRequestHandler();
+      const seed = options.seed ?? process.env.GAME_SEED ?? randomUUID();
+      setGameSeed(seed);
+      console.log(`> Game seed: ${seed}`);
       setupLocations();
       generateDailyQuests();
 

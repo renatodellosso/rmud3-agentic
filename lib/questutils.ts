@@ -20,15 +20,15 @@ export function generateDailyQuests() {
   setSingleton("dailyQuests", quests);
 }
 
-export function getDailyQuests() {
+export function getDailyQuests(now = new Date()) {
   // Use seeding to ensure consistent quests across server restarts
-  const rng = new Rand(new Date().toDateString());
+  const rng = new Rand(now.toDateString());
 
   const questCount = randRangeInt(QUEST_AMOUNT, rng);
 
   const quests: Quest[] = [];
   for (let i = 0; i < questCount; i++) {
-    quests.push(randomQuest(i, rng));
+    quests.push(randomQuest(i, rng, now));
   }
 
   return quests;
@@ -42,13 +42,13 @@ function randRangeInt(range: Range, rng: Rand): number {
   return Math.round(randRangeFloat(range, rng));
 }
 
-export function randomQuest(index: number, rng: Rand): Quest {
+export function randomQuest(index: number, rng: Rand, now = new Date()): Quest {
   const questTypes = Object.values(QuestType);
   const type = questTypes[randRangeInt([0, questTypes.length - 1], rng)];
 
-  const id = `${new Date().toISOString()}-${index}`;
+  const id = `${now.toISOString()}-${index}`;
 
-  const tomorrow = new Date();
+  const tomorrow = new Date(now);
   tomorrow.setDate(tomorrow.getDate() + 1);
   const expiresAt = new Date(
     tomorrow.getFullYear(),

@@ -1,3 +1,4 @@
+import { gameRandom } from "lib/gameRandom";
 import entities, { EntityId } from "lib/gamedata/entities";
 import { ObjectId } from "bson";
 import locations from "lib/locations";
@@ -120,7 +121,7 @@ export class EntityInstance {
     }
 
     const randomExit =
-      validExits[Math.floor(Math.random() * validExits.length)];
+      validExits[Math.floor(gameRandom() * validExits.length)];
 
     this.move(randomExit);
   }

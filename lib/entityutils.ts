@@ -1,3 +1,4 @@
+import { gameRandom } from "lib/gameRandom";
 import locations from "./locations";
 import { AbilityWithSource } from "./types/Ability";
 import { CreatureInstance } from "./types/entities/creature";
@@ -19,7 +20,7 @@ export function selectRandomAbility(
     return undefined;
   }
 
-  const randomIndex = Math.floor(Math.random() * abilities.length);
+  const randomIndex = Math.floor(gameRandom() * abilities.length);
   return abilities[randomIndex];
 }
 
@@ -61,7 +62,7 @@ export function selectRandomTargets(
 
   const selectedTargets: Targetable[] = [];
   while (selectedTargets.length < targetCount) {
-    const randomIndex = Math.floor(Math.random() * validTargets.length);
+    const randomIndex = Math.floor(gameRandom() * validTargets.length);
     const [target] = validTargets.splice(randomIndex, 1);
     selectedTargets.push(target);
   }
@@ -100,7 +101,7 @@ export function chanceToMoveRandomly(
   entity: EntityInstance,
   chance: number
 ): boolean {
-  if (Math.random() < chance) {
+  if (gameRandom() < chance) {
     entity.moveToRandomLocation();
     return true;
   }
@@ -119,7 +120,7 @@ export function activateAbilityAndMoveRandomlyOnTick(
       return;
     }
 
-    if (Math.random() < abilityChance * deltaTime) {
+    if (gameRandom() < abilityChance * deltaTime) {
       activateAbilityOnTick(entity, deltaTime, abilitySelector);
     }
 

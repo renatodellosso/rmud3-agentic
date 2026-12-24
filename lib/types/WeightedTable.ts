@@ -1,3 +1,4 @@
+import { gameRandom } from "lib/gameRandom";
 import { ItemId } from "lib/gamedata/items";
 import { randInRangeInt } from "lib/utils";
 import { ItemInstance } from "./item";
@@ -36,7 +37,7 @@ export class WeightedTable<T> {
       throw new Error("Cannot roll on an empty weighted table");
     }
 
-    const roll = Math.random() * this.totalWeight;
+    const roll = gameRandom() * this.totalWeight;
 
     for (const item of this.items) {
       if (roll < item.upperBound) {

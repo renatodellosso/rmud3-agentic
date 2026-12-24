@@ -15,5 +15,8 @@ type Account = {
 export default Account;
 
 export function getRandomDiscordLinkCode(): string {
-  return Math.random().toString(36).substring(2, 10);
+  // Account credentials must stay independent of replayable world seeds.
+  return Array.from(crypto.getRandomValues(new Uint8Array(8)), (byte) =>
+    (byte % 36).toString(36)
+  ).join("");
 }

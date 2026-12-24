@@ -93,12 +93,12 @@ export function randomContainer(
   return (location) => {
     const container = new ContainerInstance(location.id, name, undefined, true);
 
-    itemCount =
+    const count =
       typeof itemCount === "number"
         ? itemCount
         : randInRangeInt(itemCount[0], itemCount[1]);
 
-    for (let i = 0; i < itemCount; i++) {
+    for (let i = 0; i < count; i++) {
       const entry = items.roll();
       const item =
         typeof entry.item === "string"
