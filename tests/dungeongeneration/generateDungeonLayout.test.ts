@@ -17,35 +17,20 @@ describe(generateDungeonLayout.name, () => {
   const ROOM_COUNT = [5, 100];
   const REACHABLE_ROOM_PERCENTAGE = 0.5;
 
-  function testRepeated(
-    name: string,
-    func: () => void,
-    trials: number = TRIALS,
-  ) {
-    test(name, () => {
-      for (let i = 0; i < trials; i++) {
-        func();
-      }
-    });
-  }
+  test.each(Array.from({ length: TRIALS }, (_, i) => i + 1))(
+    "valid depths, floors, rooms, exits and reachability (trial %i)",
+    () => {
+      const dungeon = generateDungeonLayout();
+      checkDepths(dungeon);
+      checkDefinitions(dungeon);
+      checkRoomCounts(dungeon);
+      checkLocationsAndExits(dungeon);
+      checkRoomReachability(dungeon);
+      checkFloorReachability(dungeon);
+    },
+  );
 
-  function breakCirclularRefs(dungeon: Dungeon) {
-    for (const floor of dungeon.floors) {
-      for (const row of floor.locations) {
-        for (const location of row) {
-          if (location) {
-            const { locations, ...newFloor } = floor; // Break circular reference
-            location.floor = newFloor as FloorInstance;
-          }
-        }
-      }
-    }
-    return dungeon;
-  }
-
-  testRepeated("should generate a dungeon with a floor for every depth", () => {
-    const dungeon = breakCirclularRefs(generateDungeonLayout());
-
+  function checkDepths(dungeon: Dungeon) {
     expect(dungeon.floors.length).toBeGreaterThan(0);
 
     const depths = new Set(dungeon.floors.map((floor) => floor.depth));
@@ -60,18 +45,16 @@ describe(generateDungeonLayout.name, () => {
     }
 
     expect(Array.from(depths)).toEqual(Array.from(expectedDepths));
-  });
+  }
 
-  testRepeated("should generate floors with valid definitions", () => {
-    const dungeon = breakCirclularRefs(generateDungeonLayout());
+  function checkDefinitions(dungeon: Dungeon) {
     for (const floor of dungeon.floors) {
       expect(floor.definition).toBeDefined();
       expect(floors[floorDefinitionToId(floor.definition)]).toBeDefined();
     }
-  });
+  }
 
-  testRepeated("should floors with valid numbers of locations", () => {
-    const dungeon = breakCirclularRefs(generateDungeonLayout());
+  function checkRoomCounts(dungeon: Dungeon) {
     for (const floor of dungeon.floors) {
       const range = floor.definition.layoutGenerationOptions.roomCount;
 
@@ -82,59 +65,41 @@ describe(generateDungeonLayout.name, () => {
         Math.max(range[1], ROOM_COUNT[1]),
       );
     }
-  });
+  }
 
-  testRepeated("should generate floors with valid locations", () => {
-    const dungeon = breakCirclularRefs(generateDungeonLayout());
+  function checkLocationsAndExits(dungeon: Dungeon) {
+    const invalidRooms: string[] = [];
+    const invalidExits: string[] = [];
+
     for (const floor of dungeon.floors) {
       expect(floor.locations.length).toBeGreaterThan(0);
       for (const row of floor.locations) {
         for (const location of row) {
-          if (location) {
-            expect(location.id).toBeDefined();
-
-            // Ignore circular reference
-            floor.locations = undefined as any;
-            location.floor.locations = undefined as any;
-            expect(location.globalCoords).toBeDefined();
-            expect(location.floorCoords).toBeDefined();
-          }
-        }
-      }
-    }
-  });
-
-  testRepeated("should generate rooms with only adjacent exits", () => {
-    const dungeon = breakCirclularRefs(generateDungeonLayout());
-
-    for (const floor of dungeon.floors) {
-      for (const row of floor.locations) {
-        for (const location of row) {
           if (!location) continue;
+          const { id, globalCoords, floorCoords, exits } = location;
+          if (id === undefined || !globalCoords || !floorCoords) {
+            invalidRooms.push(`depth ${floor.depth}: ${id} missing ID or coordinates`);
+          }
+          if (exits.size > 6) invalidRooms.push(`${id} has ${exits.size} exits`);
 
-          const exits = Array.from(location.exits);
-          expect(exits.length).toBeLessThanOrEqual(6); // Max 4 exits
-
-          for (const exit of exits) {
-            const exitCoords = getCoordsFromId(exit);
-            const dx = Math.abs(
-              exitCoords.coords[0] - location.globalCoords[0],
-            );
-            const dy = Math.abs(
-              exitCoords.coords[1] - location.globalCoords[1],
-            );
-            const dz = Math.abs(exitCoords.depth - location.floor.depth);
-
-            expect(dx + dy + dz).toBe(1); // Exits must be adjacent
+          for (const exit of Array.from(exits)) {
+            if (exit === id) invalidExits.push(`${id} exits to itself`);
+            if (!globalCoords) continue;
+            const { coords, depth } = getCoordsFromId(exit);
+            const dx = Math.abs(coords[0] - globalCoords[0]);
+            const dy = Math.abs(coords[1] - globalCoords[1]);
+            const dz = Math.abs(depth - location.floor.depth);
+            if (dx + dy + dz !== 1) invalidExits.push(`${id} -> ${exit} is not adjacent`);
           }
         }
       }
     }
-  });
 
-  testRepeated("most rooms are reachable", () => {
-    const dungeon = breakCirclularRefs(generateDungeonLayout());
+    expect(invalidRooms).toEqual([]);
+    expect(invalidExits).toEqual([]);
+  }
 
+  function checkRoomReachability(dungeon: Dungeon) {
     const rooms: Record<string, DungeonLocation> = {};
 
     const allRooms = new Set<string>();
@@ -171,15 +136,12 @@ describe(generateDungeonLayout.name, () => {
       }
     }
 
-    // expect(visited.size).toBe(allRooms.size);
     expect(visited.size).toBeGreaterThanOrEqual(
       allRooms.size * REACHABLE_ROOM_PERCENTAGE,
     );
-  });
+  }
 
-  testRepeated("all floors are reachable", () => {
-    const dungeon = breakCirclularRefs(generateDungeonLayout());
-
+  function checkFloorReachability(dungeon: Dungeon) {
     const floorsSet = new Set<number>();
     const visitedFloors = new Set<number>();
 
@@ -219,21 +181,7 @@ describe(generateDungeonLayout.name, () => {
 
     expect(visitedFloors.size).toBe(floorsSet.size);
     expect(visitedFloors).toEqual(floorsSet);
-  });
-
-  testRepeated("No room exits to itself", () => {
-    const dungeon = breakCirclularRefs(generateDungeonLayout());
-
-    for (const floor of dungeon.floors) {
-      for (const row of floor.locations) {
-        for (const location of row) {
-          if (location) {
-            expect(location.exits.has(location.id)).toBe(false);
-          }
-        }
-      }
-    }
-  });
+  }
 });
 
 describe(expand2DArray.name, () => {
