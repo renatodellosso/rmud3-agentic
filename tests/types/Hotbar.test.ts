@@ -1,131 +1,96 @@
-import { ConsumableHotbar, EquipmentHotbar } from "lib/types/Hotbar";
+import { EquipmentHotbar } from "lib/types/Hotbar";
+import { PlayerInstance } from "lib/types/entities/player";
 import { ItemInstance } from "lib/types/item";
 
 describe(EquipmentHotbar.name, () => {
-  describe(EquipmentHotbar.prototype.canEquip.name, () => {
-    test("returns true if the item can be equipped", () => {
-      const hotbar = new EquipmentHotbar();
-      const player = {} as any; // Mock player instance
-      const item = { definitionId: "equipment1", amount: 1 };
+  let player: PlayerInstance;
+  let hotbar: EquipmentHotbar;
+  const skull = new ItemInstance("skull", 1);
 
-      hotbar.items = [];
-      expect(hotbar.canEquip(player, item)).toBe(true);
-    });
-
-    test("returns false if the item is already in the hotbar", () => {
-      const hotbar = new EquipmentHotbar();
-      const player = {} as any; // Mock player instance
-      const item = { definitionId: "equipment1", amount: 1 };
-
-      hotbar.items = [item];
-      expect(hotbar.canEquip(player, item)).toBe(false);
-    });
+  beforeEach(() => {
+    player = new PlayerInstance();
+    hotbar = player.equipment;
   });
 
-  describe(EquipmentHotbar.prototype.equip.name, () => {
-    test("equips an item if it can be equipped", () => {
-      const hotbar = new EquipmentHotbar();
-      const player = {} as any; // Mock player instance
-      const item = { definitionId: "equipment1", amount: 1 };
-
-      hotbar.items = [];
-      expect(hotbar.equip(player, item)).toBe(true);
-      expect(hotbar.items).toContain(item);
-    });
-
-    test("does not equip an item if it cannot be equipped", () => {
-      const hotbar = new EquipmentHotbar();
-      const player = {} as any; // Mock player instance
-      const item = { definitionId: "equipment1", amount: 1 };
-
-      hotbar.items = [item];
-      expect(hotbar.equip(player, item)).toBe(false);
-    });
+  test("allows equipment in an open slot", () => {
+    expect(hotbar.canEquip(player, skull)).toBe(true);
   });
 
-  describe(EquipmentHotbar.prototype.unequip.name, () => {
-    test("unequips an item if it is in the hotbar", () => {
-      const hotbar = new EquipmentHotbar();
-      const item: ItemInstance = { definitionId: "equipment1", amount: 1 };
+  test("rejects a second head item even with capacity remaining", () => {
+    hotbar.items = [skull];
+    expect(hotbar.getCapacity(player)).toBeGreaterThan(1);
+    expect(hotbar.canEquip(player, new ItemInstance("ironHelmet", 1))).toBe(false);
+  });
 
-      hotbar.items = [item];
-      expect(hotbar.unequip(item)).toBe(true);
-      expect(hotbar.items).not.toContain(item);
-    });
+  test("equips an allowed item", () => {
+    expect(hotbar.equip(player, skull)).toBe(true);
+    expect(hotbar.items).toEqual([skull]);
+  });
 
-    test("does not unequip an item if it is not in the hotbar", () => {
-      const hotbar = new EquipmentHotbar();
-      const item: ItemInstance = { definitionId: "equipment1", amount: 1 };
-      const otherItem: ItemInstance = { definitionId: "equipment2", amount: 1 };
+  test("rejects duplicate headgear without changing the hotbar", () => {
+    hotbar.items = [skull];
+    expect(hotbar.equip(player, skull)).toBe(false);
+    expect(hotbar.items).toEqual([skull]);
+  });
 
-      hotbar.items = [otherItem];
-      expect(hotbar.unequip(item)).toBe(false);
-    });
+  test("unequips a matching item", () => {
+    hotbar.items = [skull];
+    expect(hotbar.unequip(new ItemInstance("skull", 1))).toBe(true);
+    expect(hotbar.items).toEqual([]);
+  });
+
+  test("leaves unrelated equipment in place", () => {
+    hotbar.items = [skull];
+    expect(hotbar.unequip(new ItemInstance("rustySword", 1))).toBe(false);
+    expect(hotbar.items).toEqual([skull]);
   });
 });
 
-describe(ConsumableHotbar.name, () => {
-  describe(ConsumableHotbar.prototype.canEquip.name, () => {
-    test("returns true if the item can be equipped", () => {
-      const hotbar = new ConsumableHotbar();
-      const player = {} as any; // Mock player instance
-      const item = { definitionId: "consumable1", amount: 1 };
-
-      hotbar.items = [];
-      expect(hotbar.canEquip(player, item)).toBe(true);
-    });
-
-    test("returns false if the item is already in the hotbar", () => {
-      const hotbar = new ConsumableHotbar();
-      const player = {} as any; // Mock player instance
-      const item = { definitionId: "consumable1", amount: 1 };
-
-      hotbar.items = [item];
-      expect(hotbar.canEquip(player, item)).toBe(false);
-    });
+describe(PlayerInstance.prototype.getConsumables.name, () => {
+  let player: PlayerInstance;
+  beforeEach(() => {
+    player = new PlayerInstance();
   });
 
-  describe(ConsumableHotbar.prototype.equip.name, () => {
-    test("equips an item if it can be equipped", () => {
-      const hotbar = new ConsumableHotbar();
-      const player = {} as any; // Mock player instance
-      const item = { definitionId: "consumable1", amount: 1 };
-
-      hotbar.items = [];
-      expect(hotbar.equip(player, item)).toBe(true);
-      expect(hotbar.items).toContain(item);
-    });
-
-    test("does not equip an item if it cannot be equipped", () => {
-      const hotbar = new ConsumableHotbar();
-      const player = {} as any; // Mock player instance
-      const item = { definitionId: "consumable1", amount: 1 };
-
-      hotbar.items = [item];
-      expect(hotbar.equip(player, item)).toBe(false);
-    });
+  test("starts with no consumables", () => {
+    expect(player.getConsumables()).toEqual([]);
   });
 
-  describe(ConsumableHotbar.prototype.unequip.name, () => {
-    test("unequips an item if it is in the hotbar", () => {
-      const hotbar = new ConsumableHotbar();
-      const item: ItemInstance = { definitionId: "consumable1", amount: 1 };
+  test("excludes materials and equipment", () => {
+    player.inventory.add(new ItemInstance("coal", 1));
+    player.inventory.add(new ItemInstance("skull", 1));
+    expect(player.getConsumables()).toEqual([]);
+  });
 
-      hotbar.items = [item];
-      expect(hotbar.unequip(item)).toBe(true);
-      expect(hotbar.items).not.toContain(item);
-    });
+  test("finds the potion in a mixed inventory", () => {
+    player.inventory.add(new ItemInstance("coal", 1));
+    player.inventory.add(new ItemInstance("healthPotion5", 1));
+    expect(player.getConsumables()).toEqual([player.inventory.items[1]]);
+  });
 
-    test("does not unequip an item if it is not in the hotbar", () => {
-      const hotbar = new ConsumableHotbar();
-      const item: ItemInstance = { definitionId: "consumable1", amount: 1 };
-      const otherItem: ItemInstance = {
-        definitionId: "consumable2",
-        amount: 1,
-      };
+  test("combines identical potions into one stack", () => {
+    player.inventory.add(new ItemInstance("healthPotion5", 1));
+    player.inventory.add(new ItemInstance("healthPotion5", 2));
+    expect(player.getConsumables()).toMatchObject([
+      { definitionId: "healthPotion5", amount: 3 },
+    ]);
+  });
 
-      hotbar.items = [otherItem];
-      expect(hotbar.unequip(item)).toBe(false);
-    });
+  test("removing a potion leaves the other potion available", () => {
+    player.inventory.add(new ItemInstance("healthPotion5", 1));
+    player.inventory.add(new ItemInstance("healthPotion10", 1));
+    expect(player.getConsumables()).toHaveLength(2);
+    player.inventory.remove(new ItemInstance("healthPotion5", 1));
+    expect(player.getConsumables()).toMatchObject([
+      { definitionId: "healthPotion10", amount: 1 },
+    ]);
+  });
+
+  test("removing an absent potion preserves the stack", () => {
+    player.inventory.add(new ItemInstance("healthPotion5", 2));
+    expect(player.inventory.remove(new ItemInstance("healthPotion10", 1))).toBe(0);
+    expect(player.getConsumables()).toMatchObject([
+      { definitionId: "healthPotion5", amount: 2 },
+    ]);
   });
 });

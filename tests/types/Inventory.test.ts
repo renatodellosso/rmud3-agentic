@@ -10,7 +10,10 @@ describe(DirectInventory.name, () => {
       const item: ItemInstance = new ItemInstance("coal", 1);
 
       expect(inventory.add(item)).toBe(1);
-      expect(inventory.items).toEqual([item]);
+      expect(inventory.items).toMatchObject([
+        { definitionId: "coal", amount: 1, canActAt: item.canActAt },
+      ]);
+      expect(inventory.items[0].getName()).toBe("Coal");
     });
 
     test("increases the amount of an existing item", () => {
@@ -21,7 +24,7 @@ describe(DirectInventory.name, () => {
       expect(inventory.add(item)).toBe(1);
       expect(inventory.add(item2)).toBe(2);
 
-      expect(inventory.items).toEqual([{ definitionId: "coal", amount: 3 }]);
+      expect(inventory.items).toMatchObject([{ definitionId: "coal", amount: 3 }]);
     });
 
     test("adds a new item when an existing item is not equal", () => {
@@ -32,7 +35,10 @@ describe(DirectInventory.name, () => {
       expect(inventory.add(item)).toBe(1);
       expect(inventory.add(item2)).toBe(2);
 
-      expect(inventory.items).toEqual([item, item2]);
+      expect(inventory.items).toMatchObject([
+        { definitionId: "coal", amount: 1 },
+        { definitionId: "ironOre", amount: 2 },
+      ]);
     });
   });
 
@@ -56,7 +62,7 @@ describe(DirectInventory.name, () => {
       const removedAmount = inventory.remove(new ItemInstance("coal", 2));
 
       expect(removedAmount).toBe(2);
-      expect(inventory.items).toEqual([new ItemInstance("coal", 1)]);
+      expect(inventory.items).toMatchObject([{ definitionId: "coal", amount: 1 }]);
     });
 
     test("does not remove an item if it is not in the inventory", () => {
@@ -88,7 +94,7 @@ describe(DirectInventory.name, () => {
       const removedAmount = inventory.remove(new ItemInstance("coal", 2));
 
       expect(removedAmount).toBe(1);
-      expect(inventory.items).toEqual([item2]);
+      expect(inventory.items).toMatchObject([{ definitionId: "ironOre", amount: 1 }]);
     });
   });
 });
@@ -103,19 +109,22 @@ describe(MultipleInventory.name, () => {
 
       expect(multipleInventory.add(item)).toBe(5);
       
-      expect(inventory1.items).toEqual([item]);
+      expect(inventory1.items).toMatchObject([
+        { definitionId: "coal", amount: 5, canActAt: item.canActAt },
+      ]);
       expect(inventory2.items).toEqual([]);
     });
 
     test("spreads an item across multiple inventories if necessary", () => {
-      const inventory1 = new DirectInventory();
+      const item = new ItemInstance("coal", 10);
+      const weight = getFromOptionalFunc(items.coal.getWeight, item);
+      const inventory1 = new DirectInventory([], weight * 4);
       const inventory2 = new DirectInventory();
       const multipleInventory = new MultipleInventory([inventory1, inventory2]);
-      const item: ItemInstance = new ItemInstance("coal", 10);
 
       expect(multipleInventory.add(item)).toBe(10);
-      expect(inventory1.items).toEqual([new ItemInstance("coal", 10)]);
-      expect(inventory2.items).toEqual([]);
+      expect(inventory1.items).toMatchObject([{ definitionId: "coal", amount: 4 }]);
+      expect(inventory2.items).toMatchObject([{ definitionId: "coal", amount: 6 }]);
     });
 
     test("adds only the amount that can be accommodated in each inventory", () => {
@@ -130,9 +139,9 @@ describe(MultipleInventory.name, () => {
       const multipleInventory = new MultipleInventory([inventory1, inventory2]);
       const item: ItemInstance = new ItemInstance("coal", 15);
 
-      inventory1.add(new ItemInstance("coal", 10));
+      expect(inventory1.add(new ItemInstance("coal", 10))).toBe(5);
 
-      expect(multipleInventory.add(item)).toBe(5);
+      expect(multipleInventory.add(item)).toBe(10);
 
       expect(inventory1.items.length).toEqual(1);
       expect(inventory1.items[0].definitionId).toEqual("coal");

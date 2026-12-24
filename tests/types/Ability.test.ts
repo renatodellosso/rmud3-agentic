@@ -1,3 +1,4 @@
+import { jest } from "@jest/globals";
 import * as CanTarget from "lib/gamedata/CanTarget";
 import { CreatureInstance } from "lib/types/entities/creature";
 

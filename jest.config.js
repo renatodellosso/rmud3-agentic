@@ -9,7 +9,8 @@ const createJestConfig = nextJest({
 const customJestConfig = {
   setupFilesAfterEnv: ["<rootDir>/jest.setup.js"],
   testEnvironment: "jsdom",
-  transform: {},
+  // MongoDB requires the CommonJS build. Use the same BSON classes in tests.
+  moduleNameMapper: { "^bson$": require.resolve("bson") },
   extensionsToTreatAsEsm: [".ts"],
 };
 

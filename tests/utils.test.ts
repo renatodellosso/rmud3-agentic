@@ -1,3 +1,4 @@
+import { jest } from "@jest/globals";
 import { CreatureInstance } from "lib/types/entities/creature";
 import { ItemInstance } from "lib/types/item";
 import { PlayerInstance } from "lib/types/entities/player";
@@ -11,7 +12,7 @@ describe(restoreFieldsAndMethods.name, () => {
   test("restores methods from prototype to object", () => {
     const obj = {
       a: 1,
-      method1: undefined as jest.Mock | undefined,
+      method1: undefined as jest.Mock<() => void> | undefined,
     };
 
     const prototype = {
@@ -86,10 +87,7 @@ describe(restoreFieldsAndMethods.name, () => {
     const creature: Partial<CreatureInstance> = {
       equipment: {
         items: [
-          {
-            definitionId: "equipment1",
-            amount: 1,
-          } as ItemInstance,
+          new ItemInstance("skull", 1),
         ],
       },
     } as any;
@@ -111,10 +109,7 @@ describe(restoreFieldsAndMethods.name, () => {
     const player: Partial<PlayerInstance> = {
       equipment: {
         items: [
-          {
-            definitionId: "equipment1",
-            amount: 1,
-          } as ItemInstance,
+          new ItemInstance("skull", 1),
         ],
       },
     } as any;
@@ -172,57 +167,33 @@ describe(restoreFieldsAndMethods.name, () => {
 
 describe(areItemInstancesEqual.name, () => {
   test("returns true for equal item instances", () => {
-    const item1: ItemInstance = {
-      definitionId: "test",
-      amount: 1,
-    };
+    const item1: ItemInstance = new ItemInstance("coal", 1);
 
-    const item2: ItemInstance = {
-      definitionId: "test",
-      amount: 2,
-    };
+    const item2: ItemInstance = new ItemInstance("coal", 2);
 
     expect(areItemInstancesEqual(item1, item2)).toBe(true);
   });
 
   test("returns false for different item instances", () => {
-    const item1: ItemInstance = {
-      definitionId: "test",
-      amount: 1,
-    };
+    const item1: ItemInstance = new ItemInstance("coal", 1);
 
-    const item2: ItemInstance = {
-      definitionId: "test2",
-      amount: 1,
-    };
+    const item2: ItemInstance = new ItemInstance("bone", 1);
 
     expect(areItemInstancesEqual(item1, item2)).toBe(false);
   });
 
   test("returns false for different item instances with different amounts when skipAmounts is false", () => {
-    const item1: ItemInstance = {
-      definitionId: "test",
-      amount: 1,
-    };
+    const item1: ItemInstance = new ItemInstance("coal", 1);
 
-    const item2: ItemInstance = {
-      definitionId: "test",
-      amount: 2,
-    };
+    const item2: ItemInstance = new ItemInstance("coal", 2);
 
     expect(areItemInstancesEqual(item1, item2, false)).toBe(false);
   });
 
   test("returns true for equal item instances with equal amounts when skipAmounts is false", () => {
-    const item1: ItemInstance = {
-      definitionId: "test",
-      amount: 1,
-    };
+    const item1: ItemInstance = new ItemInstance("coal", 1);
 
-    const item2: ItemInstance = {
-      definitionId: "test",
-      amount: 1,
-    };
+    const item2: ItemInstance = new ItemInstance("coal", 1);
 
     expect(areItemInstancesEqual(item1, item2, false)).toBe(true);
   });

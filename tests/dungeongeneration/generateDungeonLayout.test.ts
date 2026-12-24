@@ -20,7 +20,7 @@ describe(generateDungeonLayout.name, () => {
   function testRepeated(
     name: string,
     func: () => void,
-    trials: number = TRIALS
+    trials: number = TRIALS,
   ) {
     test(name, () => {
       for (let i = 0; i < trials; i++) {
@@ -51,9 +51,7 @@ describe(generateDungeonLayout.name, () => {
     const depths = new Set(dungeon.floors.map((floor) => floor.depth));
 
     const maxDepth = Math.max(
-      ...Object.values(floors)
-        .map((floor) => floor.depths)
-        .flat()
+      ...Object.values(floors).map((floor) => floor.depth),
     );
 
     const expectedDepths: number[] = [];
@@ -78,10 +76,10 @@ describe(generateDungeonLayout.name, () => {
       const range = floor.definition.layoutGenerationOptions.roomCount;
 
       expect(floor.locations.length).toBeGreaterThanOrEqual(
-        Math.min(range[0], ROOM_COUNT[0])
+        Math.min(range[0], ROOM_COUNT[0]),
       );
       expect(floor.locations.length).toBeLessThanOrEqual(
-        Math.max(range[1], ROOM_COUNT[1])
+        Math.max(range[1], ROOM_COUNT[1]),
       );
     }
   });
@@ -120,10 +118,10 @@ describe(generateDungeonLayout.name, () => {
           for (const exit of exits) {
             const exitCoords = getCoordsFromId(exit);
             const dx = Math.abs(
-              exitCoords.coords[0] - location.globalCoords[0]
+              exitCoords.coords[0] - location.globalCoords[0],
             );
             const dy = Math.abs(
-              exitCoords.coords[1] - location.globalCoords[1]
+              exitCoords.coords[1] - location.globalCoords[1],
             );
             const dz = Math.abs(exitCoords.depth - location.floor.depth);
 
@@ -175,7 +173,7 @@ describe(generateDungeonLayout.name, () => {
 
     // expect(visited.size).toBe(allRooms.size);
     expect(visited.size).toBeGreaterThanOrEqual(
-      allRooms.size * REACHABLE_ROOM_PERCENTAGE
+      allRooms.size * REACHABLE_ROOM_PERCENTAGE,
     );
   });
 
@@ -208,7 +206,7 @@ describe(generateDungeonLayout.name, () => {
             for (const exit of Array.from(location.exits)) {
               const exitCoords = getCoordsFromId(exit);
               const exitFloor = dungeon.floors.find(
-                (f) => f.depth === exitCoords.depth
+                (f) => f.depth === exitCoords.depth,
               );
               if (exitFloor && !visitedFloors.has(exitFloor.depth)) {
                 stack.push(exitFloor);

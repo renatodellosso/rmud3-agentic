@@ -1,3 +1,4 @@
+/** @jest-environment node */
 import { ObjectId } from "bson";
 import {
   canCreateAccount,
@@ -54,6 +55,7 @@ describe(signIn.name, () => {
       password: await hashPassword(VALID_PASSWORD),
       createdAt: new Date(),
       playerProgresses: [],
+      discordLinkCode: "testcode",
     } as Account;
   }
 

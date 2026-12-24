@@ -97,7 +97,13 @@ export function areItemInstancesEqual(
 
     if (!(key in item2)) return false;
 
-    if (ObjectId.isValid(v1) && ObjectId.isValid(v2)) {
+    // BSON also accepts numbers as ObjectId generation timestamps.
+    if (
+      typeof v1 !== "number" &&
+      typeof v2 !== "number" &&
+      ObjectId.isValid(v1) &&
+      ObjectId.isValid(v2)
+    ) {
       if (!new ObjectId(v1).equals(new ObjectId(v2))) return false;
     } else if (
       (v1 === undefined || v1 === null) &&
