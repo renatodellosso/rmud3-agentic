@@ -11,10 +11,10 @@
     "docker:run": "docker run -p 80:80 rmud3"
   },
   "dependencies": {
-    "@tailwindcss/postcss": "^4.1.7",
+    "@tailwindcss/postcss": "^4.3.5",
     "argon2": "^0.43.0",
     "cross-env": "^7.0.3",
-    "discord.js": "^14.21.0",
+    "discord.js": "^14.29.0",
     "dotenv": "^16.5.0",
     "mongodb": "^6.16.0",
     "next": "latest",
