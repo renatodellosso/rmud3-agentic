@@ -10,7 +10,8 @@ import commands from "./commands";
 import handleModalSubmit from "./modals";
 import handleButtonInteraction from "./buttons";
 
-export function startDiscordBot() {
+export async function startDiscordBot() {
+  let statusTimer: NodeJS.Timeout | undefined;
   const client = new Client({
     intents: [GatewayIntentBits.Guilds],
   });
@@ -22,14 +23,25 @@ export function startDiscordBot() {
 
     registerCommands(client);
 
-    setInterval(() => {
+    statusTimer = setInterval(() => {
       updateStatus(client);
     }, 15 * 1000);
   });
 
   client.on(Events.InteractionCreate, handleCommandInteraction);
 
-  client.login(process.env.DISCORD_BOT_SECRET);
+  async function stop() {
+    clearInterval(statusTimer);
+    await client.destroy();
+  }
+
+  try {
+    await client.login(process.env.DISCORD_BOT_SECRET);
+    return stop;
+  } catch (error) {
+    await stop();
+    throw error;
+  }
 }
 
 function updateStatus(client: Client) {

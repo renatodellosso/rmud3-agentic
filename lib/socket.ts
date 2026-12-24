@@ -13,4 +13,4 @@ const URL = undefined;
 
 export const socket = getSingleton<
   Socket<ServerToClientEvents, ClientToServerEvents>
->("socket", () => io(URL))!;
+>("socket", () => io(URL, { autoConnect: typeof window !== "undefined" }))!;

@@ -19,6 +19,10 @@ export class CachedCollection<T extends WithId<Document>> {
     this.cache = new NodeCache({ stdTTL: 100 });
   }
 
+  close() {
+    this.cache.close();
+  }
+
   getCollection() {
     return this.db?.collection(this.id);
   }
@@ -144,6 +148,10 @@ export class CollectionManager {
         CollectionId.BuyOrders
       ),
     };
+  }
+
+  close() {
+    for (const collection of Object.values(this.collections)) collection.close();
   }
 
   getCollection<TId extends CollectionId, TObj extends CollectionIdToType<TId>>(

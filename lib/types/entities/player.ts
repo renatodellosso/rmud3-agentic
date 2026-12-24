@@ -1,3 +1,4 @@
+import { scheduleGameTimeout } from "lib/gameTimers";
 import { ObjectId } from "bson";
 import { CreatureInstance } from "../entities/creature";
 import Inventory, { DirectInventory, MultipleInventory } from "../Inventory";
@@ -440,7 +441,7 @@ function respawn(player: PlayerInstance) {
 
   io.emit(player._id.toString(), "died");
 
-  setTimeout(() => {
+  scheduleGameTimeout(() => {
     io.sendMsgToPlayer(player._id.toString(), "You died...");
 
     player.statusEffects = [];

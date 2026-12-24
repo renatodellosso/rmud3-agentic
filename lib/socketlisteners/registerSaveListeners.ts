@@ -1,3 +1,4 @@
+import { scheduleGameTimeout } from "lib/gameTimers";
 import locations from "lib/locations";
 import getPlayerManager, { spawnPlayer } from "lib/PlayerManager";
 import {
@@ -355,12 +356,13 @@ export default function registerSaveListeners(socket: TypedSocket) {
       socket.data.session.playerInstanceId!
     );
 
-    playerManager.isOnline.set(player!.instance._id.toString(), false);
+    if (!player) return;
+    playerManager.isOnline.set(player.instance._id.toString(), false);
 
     console.log(`Player ${player?.instance.name} disconnected. Saving...`);
     savePlayer(player!.instance);
 
-    setTimeout(() => {
+    scheduleGameTimeout(() => {
       if (playerManager.isOnline.get(player!.instance._id.toString())) return;
       console.log(
         `Player ${

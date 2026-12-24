@@ -115,6 +115,7 @@ export type SingletonId =
   | "dungeon"
   | "sessionManager"
   | "collectionManager"
+  | "mongoClient"
   | "mongoDb"
   | "playerManager"
   | "socketsByPlayerInstanceIds"
@@ -207,9 +208,26 @@ export function importOnlyOnServer<T extends object>(filePath: string, obj: T) {
   });
 }
 
+const pendingSaves = new Set<Promise<void>>();
+
 export function savePlayer(player: PlayerInstance) {
-  if (typeof window === "undefined")
-    require("./PlayerManager").savePlayerServerOnly(player);
+  if (typeof window === "undefined") {
+    const save: Promise<void> =
+      require("./PlayerManager").savePlayerServerOnly(player);
+    pendingSaves.add(save);
+    save.catch(console.error).finally(() => pendingSaves.delete(save));
+  }
+}
+
+export async function drainPlayerSaves() {
+  const errors: unknown[] = [];
+  while (pendingSaves.size) {
+    const results = await Promise.allSettled(Array.from(pendingSaves));
+    for (const result of results) {
+      if (result.status === "rejected") errors.push(result.reason);
+    }
+  }
+  if (errors.length) throw new AggregateError(errors, "Player saves failed");
 }
 
 export function isInTown(id: LocationId) {

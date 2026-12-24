@@ -168,6 +168,11 @@ export async function savePlayerServerOnly(instance: PlayerInstance) {
 
   const { damagers, ...instanceData } = instance as PlayerInstance;
 
-  instanceCollection.upsert(instanceData as PlayerInstance);
-  progressCollection.upsert(progress!);
+  const writes = await Promise.allSettled([
+    instanceCollection.upsert(instanceData as PlayerInstance),
+    progressCollection.upsert(progress!),
+  ]);
+  for (const write of writes) {
+    if (write.status === "rejected") throw write.reason;
+  }
 }

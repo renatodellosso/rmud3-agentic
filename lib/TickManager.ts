@@ -16,7 +16,7 @@ export function startTicking() {
   let lastTick = new Date().getTime();
   let tickCount = 0;
 
-  setInterval(() => {
+  const ticks = setInterval(() => {
     const shouldLog = tickCount % 60 === 0;
 
     if (shouldLog) console.time("Tick");
@@ -64,7 +64,7 @@ export function startTicking() {
   }, TICK_INTERVAL);
 
   let dungeonRegenerationCounter = 0;
-  setInterval(() => {
+  const regeneration = setInterval(() => {
     dungeonRegenerationCounter += TICK_INTERVAL;
 
     setSingleton(
@@ -107,7 +107,12 @@ export function startTicking() {
     dungeonRegenerationCounter = 0;
   }, TICK_INTERVAL);
 
-  setInterval(generateDailyQuests, 2 * 60 * 60 * 1000);
+  const quests = setInterval(generateDailyQuests, 2 * 60 * 60 * 1000);
+  return () => {
+    clearInterval(ticks);
+    clearInterval(regeneration);
+    clearInterval(quests);
+  };
 }
 
 function getLocationsByIfTheyHavePlayers() {

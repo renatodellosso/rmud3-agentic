@@ -24,7 +24,6 @@ import { EntityInstance } from "./entity";
 import { CreatureInstance } from "./entities/creature";
 import LocationMap from "./LocationMap";
 import Guild, { ClientGuild, GuildMember } from "./Guild";
-import { socket } from "../socket";
 
 export type TypedSocket = Socket<
   ClientToServerEvents,

@@ -1,17 +1,26 @@
 import { MongoClient, Db } from "mongodb";
 import dotenv from "dotenv";
-import { getSingleton } from "./utils";
+import { getSingleton, setSingleton } from "./utils";
 
-export async function getMongoClient(): Promise<Db> {
-  return getSingleton<Promise<Db>>("mongoDb", async () => {
+export function getMongoClient(): Promise<Db> {
+  return getSingleton("mongoDb", async () => {
     dotenv.config();
-
-    const client: MongoClient = new MongoClient(process.env.MONGODB_URI!);
-
-    await client.connect();
-
-    const db: Db = client.db(process.env.DB_NAME);
-
-    return db;
+    const client = new MongoClient(process.env.MONGODB_URI!);
+    setSingleton("mongoClient", client);
+    try {
+      await client.connect();
+      return client.db(process.env.DB_NAME);
+    } catch (error) {
+      setSingleton("mongoDb", undefined);
+      await client.close();
+      throw error;
+    }
   })!;
+}
+
+export async function closeMongoClient() {
+  const client = getSingleton<MongoClient>("mongoClient");
+  setSingleton("mongoDb", undefined);
+  setSingleton("mongoClient", undefined);
+  await client?.close();
 }
