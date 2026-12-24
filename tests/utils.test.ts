@@ -1,3 +1,4 @@
+import { currentWorld } from "lib/worldState";
 import { jest } from "@jest/globals";
 import { CreatureInstance } from "lib/types/entities/creature";
 import { ItemInstance } from "lib/types/item";
@@ -202,7 +203,7 @@ describe(areItemInstancesEqual.name, () => {
 describe(getSingleton.name, () => {
   beforeEach(() => {
     // Clear the singleton cache before each test
-    (globalThis as any).singletons = {};
+    currentWorld().services.clear();
   });
 
   test("returns the same instance for the same name", () => {

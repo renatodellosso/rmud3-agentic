@@ -28,7 +28,7 @@ import {
   restoreFieldsAndMethods,
   savePlayer,
 } from "lib/utils";
-import locations from "lib/locations";
+import getLocations from "lib/locations";
 import { getIo } from "lib/ClientFriendlyIo";
 import { LocationId } from "lib/gamedata/rawLocations";
 import { EntityInstance } from "../entity";
@@ -185,7 +185,7 @@ export class PlayerInstance extends CreatureInstance {
         break;
     }
 
-    if (locations[this.location].entities.has(this))
+    if (getLocations()[this.location].entities.has(this))
       throw new Error("Player not removed from location entities on death.");
 
     const io = getIo();
@@ -331,7 +331,7 @@ export class PlayerInstance extends CreatureInstance {
 
     if (!wasAbilitySuccessful) return;
 
-    const location = locations[this.location];
+    const location = getLocations()[this.location];
 
     let cooldown =
       getFromOptionalFunc(ability.getCooldown, this, source) * cooldownPercent;
@@ -447,7 +447,7 @@ function respawn(player: PlayerInstance) {
     player.statusEffects = [];
     player.health = player.getMaxHealth();
 
-    locations["docks"].enter(player);
+    getLocations()["docks"].enter(player);
     io.updateGameState(player._id.toString());
   }, 1250);
 }

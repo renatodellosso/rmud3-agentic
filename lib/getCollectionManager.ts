@@ -16,7 +16,8 @@ export class CachedCollection<T extends WithId<Document>> {
   constructor(db: Db | undefined, id: CollectionId) {
     this.db = db;
     this.id = id;
-    this.cache = new NodeCache({ stdTTL: 100 });
+    // In memory-only worlds the cache is the backing store.
+    this.cache = new NodeCache(db ? { stdTTL: 100 } : { stdTTL: 0, checkperiod: 0 });
   }
 
   close() {

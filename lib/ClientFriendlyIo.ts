@@ -1,3 +1,4 @@
+import { currentWorld } from "./worldState";
 import { ServerToClientEvents } from "./types/socketiotypes";
 
 export default interface ClientFriendlyIo {
@@ -59,6 +60,8 @@ export class DisabledIo implements ClientFriendlyIo {
 }
 
 export function getIo(): ClientFriendlyIo {
+  const io = currentWorld().io;
+  if (io) return io;
   if (typeof window === "undefined") {
     // Server-side
     const type = require("./types/socketioserverutils").Io;

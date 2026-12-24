@@ -10,7 +10,7 @@ import {
   getSingleton,
   restoreFieldsAndMethods,
 } from "lib/utils";
-import locations from "lib/locations";
+import getLocations from "lib/locations";
 import getPlayerManager from "lib/PlayerManager";
 import { ExitData, GameState } from "./types";
 import { EJSON } from "bson";
@@ -101,7 +101,7 @@ export function getExitData(
   map: LocationMap,
   currentLocationId: LocationId
 ): ExitData {
-  const location = locations[locationId];
+  const location = getLocations()[locationId];
 
   const direction = map.getDirection(currentLocationId, locationId);
 
@@ -171,11 +171,11 @@ export async function updateGameStateForRoom(roomId: string) {
 async function getGameState(socket: TypedSocket): Promise<GameState> {
   const player = getPlayer(socket);
 
-  let location = locations[player.instance.location];
+  let location = getLocations()[player.instance.location];
 
   if (!location) {
-    locations["dungeon-entrance"].enter(player.instance);
-    location = locations[player.instance.location];
+    getLocations()["dungeon-entrance"].enter(player.instance);
+    location = getLocations()[player.instance.location];
   }
 
   // Clone entities to avoid modifying the original objects

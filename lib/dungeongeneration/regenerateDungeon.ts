@@ -1,4 +1,4 @@
-import locations from "lib/locations";
+import getLocations from "lib/locations";
 import { Dungeon, DungeonLocation, FloorInstance } from "./types";
 import generateDungeon from "./generateDungeon";
 import { LocationId } from "lib/gamedata/rawLocations";
@@ -38,22 +38,22 @@ function resetPlayerMaps() {
 }
 
 function removeOldDungeon() {
-  for (const location of Object.values(locations)) {
+  for (const location of Object.values(getLocations())) {
     if (isInTown(location.id)) {
       continue;
     }
 
     for (const entity of Array.from(location.entities)) {
       if (entity.definitionId === "player") {
-        locations["dungeon-entrance"].enter(entity);
+        getLocations()["dungeon-entrance"].enter(entity);
       }
     }
 
-    delete locations[location.id];
+    delete getLocations()[location.id];
   }
 
-  locations["dungeon-entrance"].exits = new Set<LocationId>(
-    Array.from(locations["dungeon-entrance"].exits).filter(
+  getLocations()["dungeon-entrance"].exits = new Set<LocationId>(
+    Array.from(getLocations()["dungeon-entrance"].exits).filter(
       (exit) => isInTown(exit)
     )
   );

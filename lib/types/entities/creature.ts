@@ -6,7 +6,7 @@ import AbilityScore, {
   BONUS_FROM_STRENGTH,
 } from "lib/types/AbilityScore";
 import Ability, { AbilitySource, AbilityWithSource } from "lib/types/Ability";
-import locations from "lib/locations";
+import getLocations from "lib/locations";
 import { getIo } from "lib/ClientFriendlyIo";
 import { EntityDefinition, EntityInstance } from "lib/types/entity";
 import { getFromOptionalFunc } from "lib/utils";
@@ -324,7 +324,7 @@ export class CreatureInstance extends EntityInstance {
   }
 
   die() {
-    const location = locations[this.location];
+    const location = getLocations()[this.location];
     location.entities.delete(this);
 
     const io = getIo();
@@ -374,7 +374,7 @@ export class CreatureInstance extends EntityInstance {
 
     if (!wasAbilitySuccessful) return;
 
-    const location = locations[this.location];
+    const location = getLocations()[this.location];
 
     this.lastActedAt = new Date();
     this.canActAt = new Date();

@@ -1,11 +1,11 @@
 import generateDungeon from "./dungeongeneration/generateDungeon";
 import { DungeonLocation } from "./dungeongeneration/types";
 import { addRawLocations } from "./gamedata/rawLocations";
-import locations from "./locations";
+import getLocations from "./locations";
 import { getSingleton } from "./utils";
 
 export function setupLocations() {
-  addRawLocations(locations);
+  addRawLocations(getLocations());
   setupDungeonLocations();
 }
 
@@ -23,6 +23,6 @@ export function setupDungeonLocations() {
     }
   }
 
-  locations["dungeon-entrance"].exits.add(dungeonStart!.id);
+  getLocations()["dungeon-entrance"].exits.add(dungeonStart!.id);
   dungeonStart!.exits.add("dungeon-entrance");
 }

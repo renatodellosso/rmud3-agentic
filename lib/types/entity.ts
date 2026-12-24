@@ -1,7 +1,7 @@
 import { gameRandom } from "lib/gameRandom";
 import entities, { EntityId } from "lib/gamedata/entities";
 import { ObjectId } from "bson";
-import locations from "lib/locations";
+import getLocations from "lib/locations";
 import { savePlayer } from "lib/utils";
 import { PlayerInstance } from "./entities/player";
 import { LocationId } from "lib/gamedata/rawLocations";
@@ -60,18 +60,18 @@ export class EntityInstance {
   tick(deltaTime: number) {
     entities[this.definitionId].tick?.(this, deltaTime);
 
-    if ("floor" in locations[this.location]) {
-      const floor = (locations[this.location] as DungeonLocation).floor;
+    if ("floor" in getLocations()[this.location]) {
+      const floor = (getLocations()[this.location] as DungeonLocation).floor;
       floor.definition.tick?.(this, floor, deltaTime);
     }
   }
 
   move(newLocationId: LocationId) {
-    if (!locations[newLocationId]) {
+    if (!getLocations()[newLocationId]) {
       throw new Error(`Invalid location ID: ${newLocationId}`);
     }
 
-    const currentLocation = locations[this.location];
+    const currentLocation = getLocations()[this.location];
     if (!currentLocation.exits.has(newLocationId)) {
       throw new Error(
         `Cannot move to ${newLocationId} from ${this.location}. No exit available.`
@@ -79,7 +79,7 @@ export class EntityInstance {
     }
 
     currentLocation.exit(this);
-    const newLocation = locations[newLocationId];
+    const newLocation = getLocations()[newLocationId];
     newLocation.enter(this);
 
     if (this.definitionId === "player") {
@@ -88,12 +88,12 @@ export class EntityInstance {
   }
 
   moveToRandomLocation(canChangeDepths = false) {
-    const location = locations[this.location];
+    const location = getLocations()[this.location];
 
     const validExits = Array.from(location.exits).filter((exit) => {
       if (canChangeDepths) return true;
 
-      const targetLocation = locations[exit];
+      const targetLocation = getLocations()[exit];
       if (!targetLocation)
         throw new Error(
           `Invalid exit: ${exit} (comes from location ${location.id})`

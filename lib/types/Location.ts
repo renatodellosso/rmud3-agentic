@@ -1,4 +1,3 @@
-// import locations from "lib/locations";
 import { getFromOptionalFunc } from "lib/utils";
 import { CreatureInstance } from "./entities/creature";
 import { PlayerInstance } from "./entities/player";

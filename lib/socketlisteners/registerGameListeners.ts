@@ -1,4 +1,4 @@
-import locations from "lib/locations";
+import getLocations from "lib/locations";
 import { getAbilitySourceName } from "lib/types/Ability";
 import { LocationId } from "lib/gamedata/rawLocations";
 import {
@@ -76,7 +76,7 @@ export default function registerGameListeners(socket: TypedSocket) {
       }
 
       // Find targets
-      const location = locations[player.instance.location];
+      const location = getLocations()[player.instance.location];
       const targets = targetIds
         .map((id) => {
           if (id === location.id) {
@@ -112,7 +112,7 @@ export default function registerGameListeners(socket: TypedSocket) {
     if (player.instance.health <= 0) return;
 
     const entity = Array.from(
-      locations[player.instance.location].entities
+      getLocations()[player.instance.location].entities
     ).find((e) => e._id.toString() === entityId);
 
     if (!entity) {
@@ -147,7 +147,7 @@ export default function registerGameListeners(socket: TypedSocket) {
     if (player.instance.health <= 0) return;
 
     const entity = Array.from(
-      locations[player.instance.location].entities
+      getLocations()[player.instance.location].entities
     ).find((e) => e._id.toString() === entityId);
 
     const interaction = socket.data.session?.interactions.find(
@@ -271,7 +271,7 @@ export default function registerGameListeners(socket: TypedSocket) {
 
     if (player.instance.health <= 0) return;
 
-    const location = locations[player.instance.location];
+    const location = getLocations()[player.instance.location];
 
     if (!player.instance.inventory.get(item)) {
       throw new Error(`Item ${item.definitionId} not found in inventory.`);
@@ -415,7 +415,7 @@ export default function registerGameListeners(socket: TypedSocket) {
 
   socket.on("quickLoot", () => {
     const player = getPlayer(socket);
-    const location = locations[player.instance.location];
+    const location = getLocations()[player.instance.location];
 
     if (!location) {
       throw new Error(`Location not found for player ${player.instance.name}.`);

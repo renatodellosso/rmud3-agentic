@@ -1,6 +1,6 @@
 import { signIn, createAccount } from "lib/auth";
 import getCollectionManager from "lib/getCollectionManager";
-import { getMongoClient } from "lib/getMongoClient";
+import { getWorldDb } from "lib/getMongoClient";
 import getSessionManager from "lib/SessionManager";
 import { ObjectId } from "bson";
 import { TypedSocket } from "lib/types/socketioserverutils";
@@ -9,7 +9,7 @@ import getPlayerManager from "lib/PlayerManager";
 
 export default function registerAuthListeners(socket: TypedSocket) {
   socket.on("signIn", async (email, password, callback) => {
-    const db = await getMongoClient();
+    const db = await getWorldDb();
 
     const sessionId = await signIn(
       getCollectionManager(db)!,
@@ -28,7 +28,7 @@ export default function registerAuthListeners(socket: TypedSocket) {
   });
 
   socket.on("signUp", async (email, username, password, callback) => {
-    const db = await getMongoClient();
+    const db = await getWorldDb();
     const collectionManager = getCollectionManager(db);
 
     const accountOrError = await createAccount(

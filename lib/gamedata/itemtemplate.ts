@@ -3,7 +3,7 @@ import { ItemTag } from "lib/types/itemenums";
 import * as CanTarget from "lib/gamedata/CanTarget";
 import { FloorInstance } from "lib/dungeongeneration/types";
 import { Location } from "lib/types/Location";
-import locations from "lib/locations";
+import getLocations from "lib/locations";
 import { randInRangeInt } from "lib/utils";
 import { getIo } from "lib/ClientFriendlyIo";
 import * as Abilities from "lib/gamedata/Abilities";
@@ -28,7 +28,7 @@ export function teleportScroll(depth: number): ConsumableDefinition {
           if (!target) return false;
 
           const possibleLocations: Location[] = [];
-          for (const location of Object.values(locations)) {
+          for (const location of Object.values(getLocations())) {
             if (
               "floor" in location &&
               (location.floor as FloorInstance).depth === depth
@@ -42,7 +42,7 @@ export function teleportScroll(depth: number): ConsumableDefinition {
           const randomLocation =
             possibleLocations[randInRangeInt(0, possibleLocations.length - 1)];
 
-          locations[creature.location].exit(creature);
+          getLocations()[creature.location].exit(creature);
           randomLocation.enter(creature);
 
           getIo().sendMsgToPlayer(

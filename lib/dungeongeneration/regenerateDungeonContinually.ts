@@ -1,5 +1,5 @@
 import { LocationId } from "lib/gamedata/rawLocations";
-import locations from "lib/locations";
+import getLocations from "lib/locations";
 import { Point } from "lib/types/types";
 import { chance, isInTown } from "lib/utils";
 import { generateRoom } from "./generateDungeonLayout";
@@ -143,17 +143,17 @@ function randomlyDeleteRooms(dungeon: Dungeon, deltaTime: number) {
 }
 
 function deleteRoom(dungeon: Dungeon, roomId: LocationId) {
-  const room = locations[roomId] as DungeonLocation;
+  const room = getLocations()[roomId] as DungeonLocation;
   if (!room) return;
 
   // Remove exits leading to this room
-  const exits = Array.from(room.exits).map((e) => locations[e]);
+  const exits = Array.from(room.exits).map((e) => getLocations()[e]);
   for (const exit of exits) {
     if (!exit || !exit.exits) continue;
     exit.exits.delete(room.id);
   }
 
-  delete locations[room.id];
+  delete getLocations()[room.id];
   room.floor.roomCount--;
   room.floor.locations[room.floorCoords[0]][room.floorCoords[1]] = undefined;
   dungeon.locations[room.floor.depth][room.globalCoords[0]][
@@ -174,7 +174,7 @@ function randomlyDeleteExits(dungeon: Dungeon, deltaTime: number) {
           if (isInTown(exitId)) continue;
           if (!chance(EXIT_DELETION_CHANCE * deltaTime)) continue;
 
-          const exitRoom = locations[exitId] as DungeonLocation;
+          const exitRoom = getLocations()[exitId] as DungeonLocation;
           if (!exitRoom) continue;
 
           room.exits.delete(exitId);
@@ -230,7 +230,7 @@ function generateNewRoom(
   coords: Point
 ) {
   const room = generateRoom(dungeon, floor, coords);
-  locations[room.id] = room;
+  getLocations()[room.id] = room;
 
   // Find adjacent rooms to connect exits
   const adjacentRooms = getAdjacentRooms(dungeon, [

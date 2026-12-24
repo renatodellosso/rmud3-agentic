@@ -1,3 +1,4 @@
+import { AsyncResource } from "node:async_hooks";
 import {
   ActivityType,
   Client,
@@ -16,7 +17,7 @@ export async function startDiscordBot() {
     intents: [GatewayIntentBits.Guilds],
   });
 
-  client.once("ready", () => {
+  client.once("ready", AsyncResource.bind(() => {
     console.log(`> Discord bot logged in as ${client.user?.tag}`);
 
     updateStatus(client);
@@ -26,9 +27,9 @@ export async function startDiscordBot() {
     statusTimer = setInterval(() => {
       updateStatus(client);
     }, 15 * 1000);
-  });
+  }));
 
-  client.on(Events.InteractionCreate, handleCommandInteraction);
+  client.on(Events.InteractionCreate, AsyncResource.bind(handleCommandInteraction));
 
   async function stop() {
     clearInterval(statusTimer);

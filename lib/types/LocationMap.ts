@@ -1,5 +1,5 @@
 import { LocationId } from "lib/gamedata/rawLocations";
-import locations from "lib/locations";
+import getLocations from "lib/locations";
 import { Dungeon, DungeonLocation } from "lib/dungeongeneration/types";
 import { getSingleton } from "lib/utils";
 
@@ -33,7 +33,7 @@ export default class LocationMap {
 
           this.exits[locId] = [];
 
-          const location = locations[locId];
+          const location = getLocations()[locId];
           if (!location) continue;
 
           for (const exit of Array.from(location.exits)) {
@@ -46,7 +46,7 @@ export default class LocationMap {
   }
 
   addLocation(id: LocationId, addExitsToLocations = true) {
-    const location = locations[id] as DungeonLocation;
+    const location = getLocations()[id] as DungeonLocation;
     if (!("floor" in location) || !("globalCoords" in location)) {
       return;
     }
@@ -84,7 +84,7 @@ export default class LocationMap {
     }
 
     for (const exit of Array.from(location.exits)) {
-      const exitLoc = locations[exit] as DungeonLocation;
+      const exitLoc = getLocations()[exit] as DungeonLocation;
 
       if (!("globalCoords" in exitLoc)) {
         continue;
@@ -123,7 +123,7 @@ export default class LocationMap {
   }
 
   getPosition(locationId: LocationId): [number, number, number] | undefined {
-    const location = locations[locationId] as DungeonLocation;
+    const location = getLocations()[locationId] as DungeonLocation;
     if (location && "globalCoords" in location) {
       return [
         location.floor.depth + 1,

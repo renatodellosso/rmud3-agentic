@@ -1,3 +1,4 @@
+import { currentWorld } from "./worldState";
 import { gameRandom } from "lib/gameRandom";
 import { ItemInstance } from "./types/item";
 import { PlayerInstance } from "./types/entities/player";
@@ -127,7 +128,6 @@ export type SingletonId =
   | "playerManager"
   | "socketsByPlayerInstanceIds"
   | "socket"
-  | "locations"
   | "minutesTillDungeonRegeneration"
   | "dailyQuests";
 
@@ -135,36 +135,15 @@ export function getSingleton<T>(
   name: SingletonId,
   setter: (() => T) | undefined = undefined
 ): T | undefined {
-  if (!(globalThis as any).singletons) {
-    (globalThis as any).singletons = {} as Record<string, any>;
-  }
-
-  const singletons = (globalThis as any).singletons as any as Record<
-    string,
-    any
-  >;
-
-  if (!singletons[name]) {
-    if (!setter) {
-      return undefined;
-    }
-
-    singletons[name] = setter();
-  }
-  return singletons[name];
+  const services = currentWorld().services;
+  if (!services.has(name) && setter) services.set(name, setter());
+  return services.get(name) as T | undefined;
 }
 
 export function setSingleton<T>(name: SingletonId, value: T): void {
-  if (!(globalThis as any).singletons) {
-    (globalThis as any).singletons = {} as Record<string, any>;
-  }
-
-  const singletons = (globalThis as any).singletons as any as Record<
-    string,
-    any
-  >;
-
-  singletons[name] = value;
+  const services = currentWorld().services;
+  if (value === undefined) services.delete(name);
+  else services.set(name, value);
 }
 
 export function randInRangeInt(min: number, max: number): number {
@@ -215,10 +194,9 @@ export function importOnlyOnServer<T extends object>(filePath: string, obj: T) {
   });
 }
 
-const pendingSaves = new Set<Promise<void>>();
-
 export function savePlayer(player: PlayerInstance) {
   if (typeof window === "undefined") {
+    const { pendingSaves } = currentWorld();
     const save: Promise<void> =
       require("./PlayerManager").savePlayerServerOnly(player);
     pendingSaves.add(save);
@@ -227,6 +205,7 @@ export function savePlayer(player: PlayerInstance) {
 }
 
 export async function drainPlayerSaves() {
+  const { pendingSaves } = currentWorld();
   const errors: unknown[] = [];
   while (pendingSaves.size) {
     const results = await Promise.allSettled(Array.from(pendingSaves));

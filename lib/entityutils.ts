@@ -1,5 +1,5 @@
 import { gameRandom } from "lib/gameRandom";
-import locations from "./locations";
+import getLocations from "./locations";
 import { AbilityWithSource } from "./types/Ability";
 import { CreatureInstance } from "./types/entities/creature";
 import { EntityInstance } from "./types/entity";
@@ -28,7 +28,7 @@ export function getValidTargets(
   creature: CreatureInstance,
   ability: AbilityWithSource
 ): Targetable[] {
-  const location = locations[creature.location];
+  const location = getLocations()[creature.location];
   const potentialTargets = (
     Array.from(location.entities).filter(
       (e) => e.location == location.id
@@ -82,7 +82,7 @@ export function activateAbilityOnTick(
     return;
   }
 
-  const location = locations[instance.location];
+  const location = getLocations()[instance.location];
 
   if (skipIfLocationIsEmpty && location.entities.size <= 1) {
     return;

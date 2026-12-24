@@ -1,4 +1,4 @@
-import locations from "lib/locations";
+import getLocations from "lib/locations";
 import generateDungeonLayout from "./generateDungeonLayout";
 import populateDungeon from "./populateDungeon";
 import { Dungeon } from "./types";
@@ -27,7 +27,7 @@ function addDungeonLocations(dungeon: Dungeon) {
     for (const row of layer) {
       for (const loc of row) {
         if (loc) {
-          locations[loc.id] = loc;
+          getLocations()[loc.id] = loc;
         }
       }
     }

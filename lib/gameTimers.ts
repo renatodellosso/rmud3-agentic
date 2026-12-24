@@ -1,6 +1,7 @@
-const timers = new Set<ReturnType<typeof setTimeout>>();
+import { currentWorld } from "./worldState";
 
 export function scheduleGameTimeout(callback: () => void, delay: number) {
+  const { timers } = currentWorld();
   const timer = setTimeout(() => {
     timers.delete(timer);
     callback();
@@ -9,6 +10,7 @@ export function scheduleGameTimeout(callback: () => void, delay: number) {
 }
 
 export function clearGameTimeouts() {
+  const { timers } = currentWorld();
   timers.forEach((timer) => clearTimeout(timer));
   timers.clear();
 }

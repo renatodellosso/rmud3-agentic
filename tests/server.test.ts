@@ -4,6 +4,8 @@ import { createServer } from "node:http";
 import { AddressInfo } from "node:net";
 import { test } from "node:test";
 import { io } from "socket.io-client";
+import { ObjectId } from "bson";
+import getSessionManager from "../lib/SessionManager";
 import { gameRandom } from "../lib/gameRandom";
 import { createGameServer } from "../server";
 
@@ -25,7 +27,7 @@ test("failed startup releases the world and a stopped port can be reused", { tim
       const ready = game.start();
       assert.equal(game.start(), ready);
       assert.deepEqual(await ready, { port, socketPort: port });
-      const rolls = Array.from({ length: 5 }, gameRandom);
+      const rolls = game.world.run(() => Array.from({ length: 5 }, gameRandom));
       initialRolls ??= rolls;
       assert.deepEqual(rolls, initialRolls);
       const url = `http://localhost:${port}`;
@@ -39,6 +41,13 @@ test("failed startup releases the world and a stopped port can be reused", { tim
           socket.once("hello", resolve);
           socket.emit("hello");
         });
+        const session = game.world.run(() =>
+          getSessionManager().createSession(new ObjectId())
+        );
+        const resumed = await socket.timeout(2000).emitWithAck(
+          "setSessionId", session._id.toString()
+        );
+        assert.equal(resumed, true);
         const disconnected = new Promise<void>((resolve) => socket.once("disconnect", () => resolve()));
         await Promise.all([game.stop(), game.stop()]);
         await disconnected;

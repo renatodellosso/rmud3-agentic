@@ -16,7 +16,7 @@ import { CreatureInstance } from "lib/types/entities/creature";
 import { DamageType } from "lib/types/Damage";
 import AbilityScore from "lib/types/AbilityScore";
 import { ItemTag, EquipmentSlot } from "lib/types/itemenums";
-import locations from "lib/locations";
+import getLocations from "lib/locations";
 import { healthPotion, teleportScroll } from "./itemtemplate";
 
 export type ItemId =
@@ -1611,7 +1611,7 @@ const items: Record<ItemId, ItemDefinition> = Object.freeze({
         activate: (creature, targets) => {
           const target = targets[0] as CreatureInstance;
 
-          locations["dungeon-entrance"].enter(target);
+          getLocations()["dungeon-entrance"].enter(target);
 
           getIo().sendMsgToPlayer(
             creature._id.toString(),
@@ -2937,7 +2937,7 @@ const items: Record<ItemId, ItemDefinition> = Object.freeze({
         duration: creature.scaleAbility(10),
       });
 
-      const location = locations[creature.location];
+      const location = getLocations()[creature.location];
       for (const entity of Array.from(location.entities)) {
         if (entity instanceof CreatureInstance && entity._id !== creature._id) {
           entity.addStatusEffect({

@@ -1,8 +1,15 @@
+import { currentWorld } from "./worldState";
 import { MongoClient, Db } from "mongodb";
 import dotenv from "dotenv";
 import { getSingleton, setSingleton } from "./utils";
 
+export function getWorldDb(): Promise<Db | undefined> {
+  if (currentWorld().inMemory) return Promise.resolve(undefined);
+  return getMongoClient();
+}
+
 export function getMongoClient(): Promise<Db> {
+  if (currentWorld().inMemory) throw new Error("MongoDB is disabled in this world");
   return getSingleton("mongoDb", async () => {
     dotenv.config();
     const client = new MongoClient(process.env.MONGODB_URI!);

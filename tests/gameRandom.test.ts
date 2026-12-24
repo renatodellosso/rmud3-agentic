@@ -3,7 +3,7 @@ import { selectRandomTargets, chanceToMoveRandomly } from "lib/entityutils";
 import { CreatureInstance } from "lib/types/entities/creature";
 import { AbilityWithSource } from "lib/types/Ability";
 import { Location } from "lib/types/Location";
-import locations from "lib/locations";
+import getLocations from "lib/locations";
 import { setGameSeed } from "lib/gameRandom";
 import { chance, randInRangeFloat, randInRangeInt } from "lib/utils";
 import { WeightedTable } from "lib/types/WeightedTable";
@@ -90,10 +90,10 @@ test("combat target selection and movement replay in action order", () => {
   function run() {
     setGameSeed("combat");
     for (const id of ["docks", "town-square", "tavern"] as const) {
-      locations[id] = new Location();
-      locations[id].id = id;
+      getLocations()[id] = new Location();
+      getLocations()[id].id = id;
     }
-    const room = locations.docks;
+    const room = getLocations().docks;
     room.exits.add("town-square");
     room.exits.add("tavern");
     const actor = new CreatureInstance("slime", room.id);

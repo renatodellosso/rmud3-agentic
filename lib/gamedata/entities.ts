@@ -27,7 +27,7 @@ import { getFromOptionalFunc } from "../utils";
 import { vaultLevelling } from "lib/types/Vault";
 import Guild from "lib/types/Guild";
 import { ItemInstance } from "lib/types/item";
-import locations from "lib/locations";
+import getLocations from "lib/locations";
 import reforgeInteraction from "./interactions/reforgeInteraction";
 import { DamageType } from "lib/types/Damage";
 import { Location } from "lib/types/Location";
@@ -673,7 +673,7 @@ export const creatures: Record<CreatureId, CreatureDefinition> = {
     ]),
     tick: activateAbilityAndMoveRandomlyOnTick(0.8, selectRandomAbility, 0.01),
     onDie: (creature) => {
-      const location = locations[creature.location];
+      const location = getLocations()[creature.location];
 
       for (let i = 0; i < 3; i++) {
         location.entities.add(new CreatureInstance("slime", creature.location));
@@ -6425,7 +6425,7 @@ const entities: Record<EntityId, EntityDefinition> = {
 
       const summon = new CreatureInstance("skeletonHero", entity.location);
 
-      const location = locations[entity.location];
+      const location = getLocations()[entity.location];
       location.entities.add(summon);
       location.entities.delete(entity);
 

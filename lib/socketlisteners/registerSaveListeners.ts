@@ -1,5 +1,6 @@
+import { AsyncResource } from "node:async_hooks";
 import { scheduleGameTimeout } from "lib/gameTimers";
-import locations from "lib/locations";
+import getLocations from "lib/locations";
 import getPlayerManager, { spawnPlayer } from "lib/PlayerManager";
 import {
   ClientToServerEvents,
@@ -11,7 +12,7 @@ import { GameState, PlayerSave } from "lib/types/types";
 import { Socket } from "socket.io";
 import { EJSON, ObjectId } from "bson";
 import getCollectionManager from "lib/getCollectionManager";
-import { getMongoClient } from "lib/getMongoClient";
+import { getWorldDb } from "lib/getMongoClient";
 import CollectionId from "lib/types/CollectionId";
 import {
   getDefaultPlayerAndProgress,
@@ -47,7 +48,7 @@ export default function registerSaveListeners(socket: TypedSocket) {
       return;
     }
 
-    const db = await getMongoClient();
+    const db = await getWorldDb();
     const collectionManager = getCollectionManager(db);
 
     const accounts = await collectionManager
@@ -114,7 +115,7 @@ export default function registerSaveListeners(socket: TypedSocket) {
       return;
     }
 
-    const db = await getMongoClient();
+    const db = await getWorldDb();
     const collectionManager = getCollectionManager(db);
     const accountsCollection = collectionManager.getCollection(
       CollectionId.Accounts
@@ -161,7 +162,7 @@ export default function registerSaveListeners(socket: TypedSocket) {
       return;
     }
 
-    const db = await getMongoClient();
+    const db = await getWorldDb();
     const collectionManager = getCollectionManager(db);
 
     const accountsCollection = collectionManager.getCollection(
@@ -204,7 +205,7 @@ export default function registerSaveListeners(socket: TypedSocket) {
   socket.on("selectSave", async (strProgressId: string) => {
     const progressId = new ObjectId(strProgressId);
 
-    const db = await getMongoClient();
+    const db = await getWorldDb();
     const collectionManager = getCollectionManager(db);
 
     const accountsCollection = collectionManager.getCollection(
@@ -266,7 +267,7 @@ export default function registerSaveListeners(socket: TypedSocket) {
   socket.on("deleteSave", async (strProgressId: string) => {
     const progressId = new ObjectId(strProgressId);
 
-    const db = await getMongoClient();
+    const db = await getWorldDb();
     const collectionManager = getCollectionManager(db);
 
     const accountsCollection = collectionManager.getCollection(
@@ -335,7 +336,7 @@ export default function registerSaveListeners(socket: TypedSocket) {
     await instancesCollection.delete(instance._id);
   });
 
-  socket.onAny((event, ...args) => {
+  socket.onAny(AsyncResource.bind(() => {
     const session = socket.data.session;
     if (!session || !session.playerInstanceId) {
       return;
@@ -344,9 +345,9 @@ export default function registerSaveListeners(socket: TypedSocket) {
     const playerManager = getPlayerManager();
 
     playerManager.isOnline.set(session.playerInstanceId.toString(), true);
-  });
+  }));
 
-  socket.on("disconnect", () => {
+  socket.on("disconnect", AsyncResource.bind(() => {
     if (!socket.data.session || !socket.data.session.playerInstanceId) {
       return;
     }
@@ -374,7 +375,7 @@ export default function registerSaveListeners(socket: TypedSocket) {
         player!.instance.location,
         `${player!.instance.name} has disconnected.`
       );
-      locations[player!.instance.location].exit(player!.instance);
+      getLocations()[player!.instance.location].exit(player!.instance);
     }, 15000);
-  });
+  }));
 }

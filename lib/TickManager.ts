@@ -1,6 +1,6 @@
 import { regenerateDungeon } from "./dungeongeneration/regenerateDungeon";
 import { getIo } from "./ClientFriendlyIo";
-import locations from "./locations";
+import getLocations from "./locations";
 import { EntityInstance } from "./types/entity";
 import { setSingleton } from "./utils";
 import { generateDailyQuests, getDailyQuests } from "./questutils";
@@ -9,10 +9,6 @@ const TICK_INTERVAL = 1000; // 1 second
 const REGENERATE_DUNGEON_INTERVAL = 30 * 60 * 1000; // 30 minutes
 
 export function startTicking() {
-  if (!locations) {
-    throw new Error("Locations singleton not found");
-  }
-
   let lastTick = new Date().getTime();
   let tickCount = 0;
 
@@ -30,7 +26,7 @@ export function startTicking() {
 
     const toTick: EntityInstance[] = [];
 
-    for (const location of Object.values(locations)) {
+    for (const location of Object.values(getLocations())) {
       // If there are no players in this location or adjacent locations, don't tick entities here
       if (
         !locationsWithPlayers[location.id] &&
@@ -118,7 +114,7 @@ export function startTicking() {
 function getLocationsByIfTheyHavePlayers() {
   const locationsByPlayer: { [locationId: string]: boolean } = {};
 
-  for (const location of Object.values(locations)) {
+  for (const location of Object.values(getLocations())) {
     locationsByPlayer[location.id] = Array.from(location.entities).some(
       (e) => e.definitionId === "player"
     );

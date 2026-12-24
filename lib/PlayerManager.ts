@@ -1,10 +1,10 @@
 import { PlayerInstance, PlayerProgress } from "./types/entities/player";
 import { ObjectId } from "bson";
 import { getSingleton, isInTown, restoreFieldsAndMethods } from "./utils";
-import locations from "./locations";
+import getLocations from "./locations";
 import getCollectionManager from "./getCollectionManager";
 import CollectionId from "./types/CollectionId";
-import { getMongoClient } from "./getMongoClient";
+import { getWorldDb } from "./getMongoClient";
 
 export class PlayerManager {
   instances: Map<string, PlayerInstance>;
@@ -48,7 +48,7 @@ export class PlayerManager {
       return undefined;
     }
 
-    const db = await getMongoClient();
+    const db = await getWorldDb();
     const collectionManager = getCollectionManager(db);
     const instanceCollection = collectionManager.getCollection(
       CollectionId.PlayerInstances
@@ -145,7 +145,7 @@ export function spawnPlayer(
     instance.location = "dungeon-entrance";
   }
 
-  locations[instance.location].enter(instance);
+  getLocations()[instance.location].enter(instance);
 }
 
 export async function savePlayerServerOnly(instance: PlayerInstance) {
@@ -157,7 +157,7 @@ export async function savePlayerServerOnly(instance: PlayerInstance) {
     instance.progressId.toString()
   );
 
-  const db = await getMongoClient();
+  const db = await getWorldDb();
   const collectionManager = getCollectionManager(db);
   const instanceCollection = collectionManager.getCollection(
     CollectionId.PlayerInstances

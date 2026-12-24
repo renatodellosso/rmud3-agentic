@@ -1,20 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { setGameSeed } from "lib/gameRandom";
+import { createGameWorld } from "lib/GameWorld";
 import { createServer, Server } from "http";
 import { AddressInfo } from "net";
 import next from "next";
 import dotenv from "dotenv";
 import registerListeners from "lib/socketlisteners/registerListeners";
-import { drainPlayerSaves, getSingleton, setSingleton } from "lib/utils";
-import { TypedServer } from "./lib/types/socketioserverutils";
-import { setupLocations } from "lib/startup";
+import { setSingleton } from "lib/utils";
+import { TypedServer, Io } from "./lib/types/socketioserverutils";
 import { startTicking } from "lib/TickManager";
 import { startDiscordBot } from "lib/discord/discordbot";
-import { generateDailyQuests } from "lib/questutils";
-import { clearGameTimeouts } from "lib/gameTimers";
-import { closeMongoClient } from "lib/getMongoClient";
-import { CollectionManager } from "lib/getCollectionManager";
-import locations from "lib/locations";
 
 interface GameServerOptions {
   seed?: string;
@@ -34,10 +28,13 @@ function listen(server: Server, port: number): Promise<number> {
   });
 }
 
-// The world and gameplay managers are still shared across the process.
+// Next.js owns process-wide runtime resources. Headless worlds can run concurrently.
 let active = false;
 
 export function createGameServer(options: GameServerOptions = {}) {
+  dotenv.config();
+  const seed = options.seed ?? process.env.GAME_SEED ?? randomUUID();
+  const world = createGameWorld({ seed, io: new Io(), persistence: "mongo" });
   let starting: Promise<{ port: number; socketPort: number }> | undefined;
   let stopping: Promise<void> | undefined;
   let app: ReturnType<typeof next> | undefined;
@@ -67,18 +64,7 @@ export function createGameServer(options: GameServerOptions = {}) {
     await close(() => io?.close());
     await webClosed;
     await close(() => app?.close());
-    clearGameTimeouts();
-    await close(drainPlayerSaves);
-    getSingleton<CollectionManager>("collectionManager")?.close();
-    await close(closeMongoClient);
-    for (const key of Object.keys(locations)) Reflect.deleteProperty(locations, key);
-    for (const key of [
-      "io", "dungeon", "sessionManager", "playerManager", "collectionManager",
-      "socketsByPlayerInstanceIds", "dailyQuests", "minutesTillDungeonRegeneration",
-    ] as const) {
-      setSingleton(key, undefined);
-    }
-    setGameSeed(undefined);
+    await close(world.close);
     active = false;
     if (errors.length) throw new AggregateError(errors, "Game server shutdown failed");
   }
@@ -87,17 +73,13 @@ export function createGameServer(options: GameServerOptions = {}) {
     if (active) throw new Error("A game server is already running");
     active = true;
     try {
-      dotenv.config();
       const dev = options.dev ?? process.env.NODE_ENV !== "production";
       const discord = options.discord ?? (!dev || !!process.env.START_DISCORD_BOT);
       app = next({ dev, turbopack: dev });
       await app.prepare();
       const handle = app.getRequestHandler();
-      const seed = options.seed ?? process.env.GAME_SEED ?? randomUUID();
-      setGameSeed(seed);
       console.log(`> Game seed: ${seed}`);
-      setupLocations();
-      generateDailyQuests();
+      world.initialize();
 
       http = createServer((req, res) => handle(req, res));
       const transport = dev ? createServer() : http;
@@ -121,7 +103,7 @@ export function createGameServer(options: GameServerOptions = {}) {
 
   function start() {
     if (stopping) return Promise.reject(new Error("Game server has been stopped"));
-    return starting ??= boot();
+    return starting ??= world.run(boot);
   }
 
   async function stopAfterStart() {
@@ -132,10 +114,10 @@ export function createGameServer(options: GameServerOptions = {}) {
       // boot already cleaned up its resources.
       return;
     }
-    await shutdown();
+    await world.run(shutdown);
   }
 
-  return { start, stop: () => stopping ??= stopAfterStart() };
+  return { world, start, stop: () => stopping ??= stopAfterStart() };
 }
 
 if (require.main === module) {
