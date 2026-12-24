@@ -48,10 +48,30 @@ export class CachedCollection<T extends WithId<Document>> {
     mongoFilter: Filter<T> | undefined,
     cacheFilter: Partial<T> | undefined
   ): Promise<T[]> {
+    // Headless worlds keep saves in the cache. The save screen looks up
+    // progress and instance records by a list of BSON IDs.
+    if (!this.db && mongoFilter && Object.keys(mongoFilter).length === 1) {
+      const ids = mongoFilter._id;
+      if (
+        ids && typeof ids === "object" && "$in" in ids &&
+        Array.isArray(ids.$in) && ids.$in.every((id) => id instanceof ObjectId)
+      ) {
+        const keys = new Set(ids.$in.map((id) => id.toString()));
+        return Array.from(keys).flatMap((key) => {
+          const record = this.cache.get<T>(key);
+          return record ? [record] : [];
+        });
+      }
+    }
+
     if (cacheFilter) {
       const cachedData = this.cache.keys().map((key) => this.cache.get<T>(key));
       const cachedResults = cachedData.filter((data) =>
-        Object.entries(cacheFilter).every(([k, v]) => data && data[k] === v)
+        Object.entries(cacheFilter).every(([key, value]) =>
+          value instanceof ObjectId
+            ? value.equals(data?.[key])
+            : data?.[key] === value
+        )
       );
 
       if (cachedResults.length > 0) {

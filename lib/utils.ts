@@ -197,8 +197,9 @@ export function importOnlyOnServer<T extends object>(filePath: string, obj: T) {
 export function savePlayer(player: PlayerInstance) {
   if (typeof window === "undefined") {
     const { pendingSaves } = currentWorld();
-    const save: Promise<void> =
-      require("./PlayerManager").savePlayerServerOnly(player);
+    const save = import("./PlayerManager").then(({ savePlayerServerOnly }) =>
+      savePlayerServerOnly(player)
+    );
     pendingSaves.add(save);
     save.catch(console.error).finally(() => pendingSaves.delete(save));
   }
