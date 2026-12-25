@@ -1,0 +1,408 @@
+import {
+  CommandControl,
+  CommandOutcomeUnknown,
+  createClient,
+  type ControllerTurn,
+  type Difficulty,
+  type GameClient,
+  type GameCommandArgs,
+  type GameCommandResult,
+  type GameState,
+  type Mutation,
+} from "@rmud3/sdk";
+import { commandLifetimeMs } from "@rmud3/sdk/protocol";
+import { EventBuffer, type HostEvent } from "./events.js";
+import { projectView, retryHintFor, summarizeState, type RetryHint, type ViewOptions } from "./format.js";
+
+export type AgentCredentials =
+  | { email: string; password: string }
+  | { sessionId: string };
+
+export type HostOptions = {
+  url: string;
+  credentials?: AgentCredentials;
+  saveId?: string;
+  timeoutMs?: number;
+  maxWaitMs?: number;
+  allowAccountTools?: boolean;
+  allowGuildKick?: boolean;
+  client?: GameClient;
+};
+
+export type ActionName = Exclude<Mutation, "chat">;
+
+export type ActionOutcome =
+  | {
+      ok: true;
+      state?: ReturnType<typeof projectView>;
+      events: HostEvent[];
+      summary: string;
+      warning?: string;
+    }
+  | {
+      ok: false;
+      code: string;
+      message: string;
+      retryHint: RetryHint;
+      state?: ReturnType<typeof projectView>;
+      events: HostEvent[];
+      remainingMs?: number;
+    };
+
+export class GameHost {
+  readonly client: GameClient;
+  readonly control: CommandControl;
+  readonly events = new EventBuffer();
+  readonly allowAccountTools: boolean;
+  readonly allowGuildKick: boolean;
+  readonly maxWaitMs: number;
+  private readonly credentials?: AgentCredentials;
+  private saveId?: string;
+  private activeTurn?: ControllerTurn;
+  private latestState?: GameState;
+  private uncertain = false;
+  private uncertainWorldRunId?: string;
+  private authenticated = false;
+  private readonly disposers: Array<() => void> = [];
+  private disposed = false;
+
+  constructor(options: HostOptions) {
+    this.credentials = options.credentials;
+    this.saveId = options.saveId;
+    this.allowAccountTools = options.allowAccountTools ?? false;
+    this.allowGuildKick = options.allowGuildKick ?? true;
+    this.maxWaitMs = options.maxWaitMs ?? 10_000;
+    this.client = options.client ?? createClient({
+      url: options.url,
+      timeoutMs: options.timeoutMs ?? 5000,
+      autoConnect: false,
+    });
+    this.control = new CommandControl(this.client);
+    this.disposers.push(
+      this.client.on("snapshot", state => { this.latestState = state; }),
+      this.client.on("addMessage", text => this.events.push({ type: "message", text, at: Date.now() })),
+      this.client.on("tookDamage", amount => this.events.push({ type: "tookDamage", amount, at: Date.now() })),
+      this.client.on("died", () => this.events.push({ type: "died", at: Date.now() })),
+      this.client.on("connect", () => this.events.push({ type: "connect", at: Date.now() })),
+      this.client.on("disconnect", () => {
+        this.activeTurn = undefined;
+        this.events.push({ type: "disconnect", at: Date.now() });
+      }),
+    );
+  }
+
+  private async waitForConnect(timeoutMs = 5000) {
+    if (this.client.connected) return;
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        off();
+        reject(new Error("Timed out connecting to game server"));
+      }, timeoutMs);
+      const off = this.client.on("connect", () => {
+        clearTimeout(timer);
+        off();
+        resolve();
+      });
+      this.client.connect();
+    });
+  }
+
+  async ensureSession(selectConfiguredSave = true) {
+    if (this.disposed) throw new Error("Game host has been disposed");
+    await this.waitForConnect();
+    if (!this.authenticated && this.credentials) {
+      if ("sessionId" in this.credentials) {
+        const ok = await this.client.resume(this.credentials.sessionId);
+        if (!ok) throw new Error("Failed to resume configured session");
+      } else {
+        const token = await this.client.signIn(this.credentials.email, this.credentials.password);
+        if (!token) throw new Error("Failed to sign in with configured credentials");
+      }
+      this.authenticated = true;
+    }
+    if (selectConfiguredSave && this.saveId && !this.latestState) {
+      const state = await this.client.selectSave(this.saveId);
+      this.latestState = state;
+      this.activeTurn = await this.control.controllerTurn();
+    }
+  }
+
+  async listSaves() {
+    await this.ensureSession(false);
+    const { saves, primarySaveId } = await this.client.listSaves();
+    return {
+      saves: saves.map(save => ({
+        progressId: save.progress._id,
+        instanceId: save.instance._id,
+        name: save.instance.name,
+        saveName: save.instance.saveName,
+        difficulty: save.instance.difficulty,
+      })),
+      primarySaveId,
+    };
+  }
+
+  async selectSave(progressId: string) {
+    await this.ensureSession(false);
+    await this.client.selectSave(progressId);
+    this.saveId = progressId;
+    return this.observe();
+  }
+
+  async createSave(saveName: string, difficulty: Difficulty) {
+    await this.ensureSession(false);
+    const created = await this.client.createSave(saveName, difficulty);
+    this.saveId = created.progress._id;
+    return this.observe();
+  }
+
+  deleteSave(progressId: string) {
+    if (!this.allowAccountTools) throw new Error("Account tools are disabled");
+    this.client.deleteSave(progressId);
+    return { ok: true, deletedProgressId: progressId };
+  }
+
+  setPrimarySave(instanceId: string) {
+    if (!this.allowAccountTools) throw new Error("Account tools are disabled");
+    this.client.setPrimarySave(instanceId);
+    return { ok: true, primaryInstanceId: instanceId };
+  }
+
+  async observe(options?: ViewOptions) {
+    await this.ensureSession(true);
+    const turn = await this.control.controllerTurn();
+    this.activeTurn = turn;
+    this.latestState = turn.state;
+    const events = this.events.drain();
+    return {
+      ok: true as const,
+      state: projectView(turn.state, options),
+      events,
+      summary: summarizeState(turn.state, events),
+    };
+  }
+
+  getCachedState(options?: ViewOptions) {
+    return this.latestState ? projectView(this.latestState, options) : undefined;
+  }
+
+  getStatus() {
+    const state = this.latestState;
+    return {
+      connected: this.client.connected,
+      authenticated: this.authenticated,
+      activeSaveId: this.saveId,
+      revision: state?.revision,
+      worldRunId: state?.worldRunId,
+      isUncertain: this.uncertain,
+      turnRevision: this.activeTurn?.state.revision,
+      turnExpiresInMs: this.activeTurn
+        ? Math.max(0, this.activeTurn.state.issuedAt + commandLifetimeMs - Date.now())
+        : undefined,
+      recentEvents: this.events.recent(),
+    };
+  }
+
+  private async tryRefreshTurn() {
+    try {
+      const turn = await this.control.controllerTurn();
+      this.activeTurn = turn;
+      this.latestState = turn.state;
+      return turn.state;
+    } catch {
+      return undefined;
+    }
+  }
+
+  async act<K extends ActionName>(
+    observedRevision: number,
+    event: K,
+    ...args: GameCommandArgs[K]
+  ): Promise<ActionOutcome> {
+    if (this.uncertain) {
+      return {
+        ok: false,
+        code: "OUTCOME_UNKNOWN",
+        message: "Previous action outcome is unresolved. Call reconcile before acting.",
+        retryHint: "reconcile_first",
+        events: this.events.drain(),
+      };
+    }
+    const turn = this.activeTurn;
+    if (!turn) {
+      const state = await this.tryRefreshTurn();
+      return {
+        ok: false,
+        code: "STALE_STATE",
+        message: "No active observation. Observe before acting.",
+        retryHint: "replan_with_new_revision",
+        state: state && projectView(state),
+        events: this.events.drain(),
+      };
+    }
+    if (turn.state.revision !== observedRevision) {
+      const fresh = await this.tryRefreshTurn();
+      return {
+        ok: false,
+        code: "STALE_STATE",
+        message: `Expected revision ${turn.state.revision}, received ${observedRevision}.`,
+        retryHint: "replan_with_new_revision",
+        state: fresh && projectView(fresh),
+        events: this.events.drain(),
+      };
+    }
+
+    this.activeTurn = undefined;
+    let result: GameCommandResult;
+    try {
+      result = await turn.act(event, ...args);
+    } catch (error) {
+      if (error instanceof CommandOutcomeUnknown) {
+        this.uncertain = true;
+        this.uncertainWorldRunId = error.key.worldRunId;
+        return {
+          ok: false,
+          code: "OUTCOME_UNKNOWN",
+          message: error.message,
+          retryHint: "reconcile_first",
+          events: this.events.drain(),
+        };
+      }
+      const message = error instanceof Error ? error.message : String(error);
+      const fresh = await this.tryRefreshTurn();
+      return {
+        ok: false,
+        code: "STALE_STATE",
+        message,
+        retryHint: "replan_with_new_revision",
+        state: fresh && projectView(fresh),
+        events: this.events.drain(),
+      };
+    }
+
+    if (!result.success) {
+      const fresh = await this.tryRefreshTurn();
+      let remainingMs: number | undefined;
+      if (result.code === "COOLDOWN" && event === "activateAbility") {
+        const abilityId = args[0];
+        const ability = turn.state.self.abilities.find(a => a.ability.id === abilityId);
+        if (ability) remainingMs = Math.max(0, ability.source.canActAt - turn.state.serverTime);
+      }
+      return {
+        ok: false,
+        code: result.code,
+        message: result.message,
+        retryHint: retryHintFor(result.code),
+        state: fresh && projectView(fresh),
+        events: this.events.drain(),
+        ...(remainingMs !== undefined ? { remainingMs } : {}),
+      };
+    }
+
+    const next = await this.tryRefreshTurn();
+    const events = this.events.drain();
+    if (!next) {
+      return {
+        ok: true,
+        events,
+        summary: `Action ${event} succeeded, but refreshing state failed. Call observe next.`,
+        warning: "post_action_observe_failed",
+      };
+    }
+    return {
+      ok: true,
+      state: projectView(next),
+      events,
+      summary: summarizeState(next, events),
+    };
+  }
+
+  async chat(message: string) {
+    await this.ensureSession(true);
+    try {
+      const result = await this.client.command("chat", message);
+      if (!result.success) {
+        return {
+          ok: false as const,
+          code: result.code,
+          message: result.message,
+          retryHint: retryHintFor(result.code),
+          events: this.events.drain(),
+        };
+      }
+      return { ok: true as const, events: this.events.drain() };
+    } catch (error) {
+      return {
+        ok: false as const,
+        code: "OUTCOME_UNKNOWN",
+        message: error instanceof Error ? error.message : String(error),
+        retryHint: "observe" as const,
+        events: this.events.drain(),
+      };
+    }
+  }
+
+  async reconcile(options?: { acceptUnknown?: boolean }) {
+    await this.ensureSession(false);
+    const receipt = await this.control.reconcile(options);
+    if (!receipt) {
+      this.uncertain = false;
+      const state = await this.tryRefreshTurn();
+      return {
+        ok: true as const,
+        status: "none" as const,
+        state: state && projectView(state),
+        events: this.events.drain(),
+      };
+    }
+    if (receipt.status === "applied" || receipt.status === "rejected") {
+      this.uncertain = false;
+      this.uncertainWorldRunId = undefined;
+      const state = await this.tryRefreshTurn();
+      return {
+        ok: true as const,
+        status: receipt.status,
+        result: receipt.result,
+        state: state && projectView(state),
+        events: this.events.drain(),
+      };
+    }
+    if (receipt.status === "unknown") {
+      const state = await this.tryRefreshTurn();
+      if (options?.acceptUnknown || (state && state.worldRunId !== this.uncertainWorldRunId)) {
+        this.uncertain = false;
+        this.uncertainWorldRunId = undefined;
+      }
+      return {
+        ok: true as const,
+        status: receipt.status,
+        stillUncertain: this.uncertain,
+        state: state && projectView(state),
+        events: this.events.drain(),
+      };
+    }
+    return {
+      ok: true as const,
+      status: receipt.status,
+      stillUncertain: this.uncertain,
+      events: this.events.drain(),
+    };
+  }
+
+  async wait(ms: number) {
+    const duration = Math.max(0, Math.min(ms, this.maxWaitMs));
+    await new Promise(resolve => setTimeout(resolve, duration));
+    const observed = await this.observe();
+    return { ...observed, waitedMs: duration };
+  }
+
+  dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.activeTurn = undefined;
+    this.control.dispose();
+    for (const off of this.disposers) off();
+    this.disposers.length = 0;
+    this.client.disconnect();
+  }
+}
