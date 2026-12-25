@@ -1319,3 +1319,29 @@ test("a forged revision or extended deadline cannot substitute for a server obse
   }), "EXPIRED");
   expect(instance.location).toBe("docks");
 });
+
+test("save selection and creation acknowledge failures instead of hanging", async () => {
+  const anon = await connect();
+  expect(await anon.timeout(timeout).emitWithAck("selectSave", new ObjectId().toString()))
+    .toMatchObject({ success: false, code: "UNAUTHENTICATED" });
+  expect(await anon.timeout(timeout).emitWithAck("createNewSave", "Anon", Difficulty.Normal))
+    .toMatchObject({ success: false, code: "UNAUTHENTICATED" });
+
+  const { socket: alice } = await register("Alice");
+  expect(await alice.timeout(timeout).emitWithAck("selectSave", "bad-id"))
+    .toMatchObject({ success: false, code: "INVALID_ARGUMENT" });
+  expect(await alice.timeout(timeout).emitWithAck("createNewSave", "Broken", "unsupported" as Difficulty))
+    .toMatchObject({ success: false, code: "INVALID_ARGUMENT" });
+
+  const bob = await play("Bob");
+  const [bobSave] = await listSaves(bob.socket);
+  expect(await alice.timeout(timeout).emitWithAck("selectSave", bobSave.progress._id.toString()))
+    .toMatchObject({ success: false, code: "FORBIDDEN" });
+});
+
+test("auth and save events are rate limited per connection", async () => {
+  const socket = await connect();
+  const attempts = await Promise.all(Array.from({ length: 35 }, () =>
+    socket.timeout(timeout).emitWithAck("selectSave", "bad-id")));
+  expect(attempts).toContainEqual(expect.objectContaining({ success: false, code: "RATE_LIMITED" }));
+});

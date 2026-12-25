@@ -122,12 +122,14 @@ export class GameClient {
   }
 
   async selectSave(progressId: string) {
-    await this.transport.timeout(this.timeout).emitWithAck("selectSave", progressId);
+    const result = await this.transport.timeout(this.timeout).emitWithAck("selectSave", progressId);
+    if (result && !result.success) throw new Error(result.message);
     return this.observe();
   }
 
   async createSave(name: string, difficulty: Difficulty) {
-    await this.transport.timeout(this.timeout).emitWithAck("createNewSave", name, difficulty);
+    const result = await this.transport.timeout(this.timeout).emitWithAck("createNewSave", name, difficulty);
+    if (result && !result.success) throw new Error(result.message);
     return this.observe();
   }
 

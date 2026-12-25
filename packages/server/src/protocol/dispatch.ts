@@ -76,7 +76,7 @@ export type CommandContext = {
 export type Handler = (args: unknown[], context: CommandContext) =>
   GameCommandResult | Promise<GameCommandResult>;
 
-function bucket(capacity: number, perSecond: number) {
+export function bucket(capacity: number, perSecond: number) {
   let available = capacity;
   let last = Date.now();
   return () => {

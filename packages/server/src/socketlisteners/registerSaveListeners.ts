@@ -1,3 +1,4 @@
+import { failure } from "@rmud3/core/types/gameCommand";
 import { randomUUID } from "node:crypto";
 import getSessionManager from "../SessionManager";
 import { AsyncResource } from "node:async_hooks";
@@ -173,108 +174,134 @@ export default function registerSaveListeners(socket: TypedSocket) {
   });
 
   socket.on("createNewSave", async (saveName, difficulty, ready) => {
+    const reply = typeof ready === "function" ? ready : undefined;
     if (!socket.data.session) {
       console.error("No session set for socket");
+      reply?.(failure("UNAUTHENTICATED"));
       return;
     }
 
-    const db = await getWorldDb();
-    const collectionManager = getCollectionManager(db);
+    try {
+      const db = await getWorldDb();
+      const collectionManager = getCollectionManager(db);
 
-    const accountsCollection = collectionManager.getCollection(
-      CollectionId.Accounts
-    );
+      const accountsCollection = collectionManager.getCollection(
+        CollectionId.Accounts
+      );
 
-    const accounts = await accountsCollection.findWithOneFilter({
-      _id: socket.data.session.accountId,
-    });
+      const accounts = await accountsCollection.findWithOneFilter({
+        _id: socket.data.session.accountId,
+      });
 
-    if (!accounts || accounts.length === 0) {
-      console.error("No account found for session");
-      return;
+      if (!accounts || accounts.length === 0) {
+        console.error("No account found for session");
+        reply?.(failure("NOT_FOUND"));
+        return;
+      }
+
+      const account = accounts[0];
+
+      const progressesCollection = collectionManager.getCollection(
+        CollectionId.PlayerProgresses
+      );
+
+      const instancesCollection = collectionManager.getCollection(
+        CollectionId.PlayerInstances
+      );
+
+      const { instance, progress } = getDefaultPlayerAndProgress(difficulty);
+      instance.name = account!.username;
+      instance.saveName = saveName;
+
+      await Promise.all([instancesCollection.upsert(instance), progressesCollection.upsert(progress)]);
+
+      await collectionManager.updateSaveLinks(account, { add: progress._id });
+
+      if (startPlaySession(socket, instance, progress)) reply?.({ success: true });
+      else reply?.(failure("NOT_OWNER"));
+    } catch (error) {
+      console.error("Failed to create save", error);
+      reply?.(failure("INTERNAL_ERROR"));
     }
-
-    const account = accounts[0];
-
-    const progressesCollection = collectionManager.getCollection(
-      CollectionId.PlayerProgresses
-    );
-
-    const instancesCollection = collectionManager.getCollection(
-      CollectionId.PlayerInstances
-    );
-
-    const { instance, progress } = getDefaultPlayerAndProgress(difficulty);
-    instance.name = account!.username;
-    instance.saveName = saveName;
-
-    await Promise.all([instancesCollection.upsert(instance), progressesCollection.upsert(progress)]);
-
-    await collectionManager.updateSaveLinks(account, { add: progress._id });
-
-    if (startPlaySession(socket, instance, progress) && typeof ready === "function") ready();
   });
 
   socket.on("selectSave", async (strProgressId: string, ready) => {
-    const progressId = new ObjectId(strProgressId);
-
-    const db = await getWorldDb();
-    const collectionManager = getCollectionManager(db);
-
-    const accountsCollection = collectionManager.getCollection(
-      CollectionId.Accounts
-    );
-
-    const account = (
-      await accountsCollection.findWithOneFilter({
-        _id: socket.data.session?.accountId,
-      })
-    )[0];
-
-    if (!account) {
-      console.error("No account found for session");
+    const reply = typeof ready === "function" ? ready : undefined;
+    if (!socket.data.session) {
+      console.error("No session set for socket");
+      reply?.(failure("UNAUTHENTICATED"));
       return;
     }
 
-    if (!account.playerProgresses.find((p) => p.equals(progressId))) {
-      console.error(
-        `Progress ID ${progressId} not found in account's player progresses.`
+    try {
+      const progressId = new ObjectId(strProgressId);
+
+      const db = await getWorldDb();
+      const collectionManager = getCollectionManager(db);
+
+      const accountsCollection = collectionManager.getCollection(
+        CollectionId.Accounts
       );
-      return;
-    }
 
-    const progressesCollection = collectionManager.getCollection(
-      CollectionId.PlayerProgresses
-    );
-    const progress = (
-      await progressesCollection.findWithOneFilter({
-        _id: progressId,
-      })
-    )[0];
+      const account = (
+        await accountsCollection.findWithOneFilter({
+          _id: socket.data.session?.accountId,
+        })
+      )[0];
 
-    if (!progress) {
-      console.error(`No progress found for ID: ${progressId}`);
-      return;
-    }
+      if (!account) {
+        console.error("No account found for session");
+        reply?.(failure("NOT_FOUND"));
+        return;
+      }
 
-    const instancesCollection = collectionManager.getCollection(
-      CollectionId.PlayerInstances
-    );
+      if (!account.playerProgresses.find((p) => p.equals(progressId))) {
+        console.error(
+          `Progress ID ${progressId} not found in account's player progresses.`
+        );
+        reply?.(failure("FORBIDDEN"));
+        return;
+      }
 
-    const instance = (
-      await instancesCollection.findWithOneFilter({
-        _id: progress.playerInstanceId,
-      })
-    )[0];
-
-    if (!instance) {
-      console.error(
-        `No instance found for player instance ID: ${progress.playerInstanceId}`
+      const progressesCollection = collectionManager.getCollection(
+        CollectionId.PlayerProgresses
       );
-      return;
-    }
+      const progress = (
+        await progressesCollection.findWithOneFilter({
+          _id: progressId,
+        })
+      )[0];
 
-    if (startPlaySession(socket, instance, progress) && typeof ready === "function") ready();
+      if (!progress) {
+        console.error(`No progress found for ID: ${progressId}`);
+        reply?.(failure("NOT_FOUND"));
+        return;
+      }
+
+      const instancesCollection = collectionManager.getCollection(
+        CollectionId.PlayerInstances
+      );
+
+      const instance = (
+        await instancesCollection.findWithOneFilter({
+          _id: progress.playerInstanceId,
+        })
+      )[0];
+
+      if (!instance) {
+        console.error(
+          `No instance found for player instance ID: ${progress.playerInstanceId}`
+        );
+        reply?.(failure("NOT_FOUND"));
+        return;
+      }
+
+      if (startPlaySession(socket, instance, progress)) reply?.({ success: true });
+      else reply?.(failure("NOT_OWNER"));
+    } catch (error) {
+      console.error("Failed to select save", error);
+      reply?.(failure("INTERNAL_ERROR"));
+    }
   });
 
   socket.on("deleteSave", async (strProgressId: string) => {

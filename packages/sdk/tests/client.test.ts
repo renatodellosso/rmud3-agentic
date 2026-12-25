@@ -85,9 +85,10 @@ test("manual override drains one action, invalidates controller turns and observ
   const client = createClient({ autoConnect: false });
   try {
     const control = new CommandControl(client);
-    const active = await control.controllerTurn();
+    const { state: activeState, act: active } = await control.controllerTurn();
+    expect(activeState.revision).toBe(1);
     const taking = active("quickLoot");
-    const next = await control.controllerTurn();
+    const { act: next } = await control.controllerTurn();
     const manual = control.override("move", "town-square");
     await expect(next("move", "elsewhere")).rejects.toThrow("superseded");
     await expect(control.controllerTurn()).rejects.toThrow("Manual control");
@@ -98,9 +99,10 @@ test("manual override drains one action, invalidates controller turns and observ
     await expect(manual).resolves.toEqual({ success: true });
     expect(commands).toEqual(["quickLoot", "chat", "move"]);
     expect(socket.emitWithAck.mock.calls.at(-1)![1]).toMatchObject({ observedRevision: 3 });
-    const resumed = await control.controllerTurn();
+    const { act: resumed } = await control.controllerTurn();
     await resumed("quickLoot");
     await expect(resumed("quickLoot")).rejects.toThrow("superseded");
+    control.dispose();
   } finally {
     release();
     client.disconnect();
@@ -115,13 +117,13 @@ test("uncertain control is blocked until a terminal receipt and a fresh observat
   let revision = 0;
   socket.emitWithAck.mockImplementation(async event => {
     if (event === "requestGameState") {
-      socket.emit("snapshot", { version: 2, revision: ++revision, guards: { loot: "container" }, issuedAt: Date.now(), location: { id: "docks" } });
+      socket.emit("snapshot", { version: 2, revision: ++revision, worldRunId: "run-1", guards: { loot: "container" }, issuedAt: Date.now(), location: { id: "docks" } });
       return { success: true };
     }
     throw new Error("lost");
   });
   try {
-    const act = await control.controllerTurn();
+    const { act } = await control.controllerTurn();
     await expect(act("move", "town-square")).rejects.toBeInstanceOf(CommandOutcomeUnknown);
     socket.emitWithAck.mockResolvedValueOnce({ status: "pending" });
     expect(await control.reconcile()).toEqual({ status: "pending" });
@@ -130,6 +132,82 @@ test("uncertain control is blocked until a terminal receipt and a fresh observat
     expect(await control.reconcile()).toMatchObject({ status: "applied" });
     expect(revision).toBe(2);
     expect(socket.emitWithAck.mock.calls.filter(([event]) => event === "execute")).toHaveLength(1);
+    control.dispose();
+  } finally {
+    client.disconnect();
+  }
+});
+
+test("unknown receipt clears on worldRunId change or explicit acceptUnknown", async () => {
+  socket.connected = true;
+  socket.emitWithAck.mockReset();
+  const client = createClient({ autoConnect: false });
+  const control = new CommandControl(client);
+  let revision = 0;
+  let worldRunId = "run-1";
+  socket.emitWithAck.mockImplementation(async event => {
+    if (event === "requestGameState") {
+      socket.emit("snapshot", { version: 2, revision: ++revision, worldRunId, guards: { loot: "container" }, issuedAt: Date.now(), location: { id: "docks" } });
+      return { success: true };
+    }
+    if (event === "receipt") return { status: "unknown" };
+    throw new Error("lost");
+  });
+  try {
+    const { act } = await control.controllerTurn();
+    await expect(act("move", "town-square")).rejects.toBeInstanceOf(CommandOutcomeUnknown);
+    expect(await control.reconcile()).toEqual({ status: "unknown" });
+    await expect(control.override("move", "town-square")).rejects.toThrow("unresolved");
+
+    expect(await control.reconcile({ acceptUnknown: true })).toEqual({ status: "unknown" });
+    socket.emitWithAck.mockImplementation(async event => {
+      if (event === "requestGameState") {
+        socket.emit("snapshot", { version: 2, revision: ++revision, worldRunId, guards: { loot: "container" }, issuedAt: Date.now(), location: { id: "docks" } });
+        return { success: true };
+      }
+      if (event === "receipt") return { status: "unknown" };
+      throw new Error("lost again");
+    });
+    const next = await control.controllerTurn();
+    await expect(next.act("move", "town-square")).rejects.toBeInstanceOf(CommandOutcomeUnknown);
+    worldRunId = "run-2";
+    expect(await control.reconcile()).toEqual({ status: "unknown" });
+    socket.emitWithAck.mockImplementation(async event => {
+      if (event === "requestGameState") {
+        socket.emit("snapshot", { version: 2, revision: ++revision, worldRunId, guards: { loot: "container" }, issuedAt: Date.now(), location: { id: "docks" } });
+      }
+      return { success: true };
+    });
+    await expect(control.override("move", "town-square")).resolves.toEqual({ success: true });
+    control.dispose();
+  } finally {
+    client.disconnect();
+  }
+});
+
+test("disconnect and abort invalidate controller turns", async () => {
+  socket.connected = true;
+  socket.emitWithAck.mockReset();
+  const client = createClient({ autoConnect: false });
+  const control = new CommandControl(client);
+  let revision = 0;
+  socket.emitWithAck.mockImplementation(async event => {
+    if (event === "requestGameState") {
+      socket.emit("snapshot", { version: 2, revision: ++revision, worldRunId: "run-1", guards: { loot: "container" }, issuedAt: Date.now(), location: { id: "docks" } });
+    }
+    return { success: true };
+  });
+  try {
+    const abort = new AbortController();
+    const { act } = await control.controllerTurn(abort.signal);
+    abort.abort(new Error("cancelled"));
+    await expect(act("move", "town-square")).rejects.toThrow("cancelled");
+    expect(socket.emitWithAck.mock.calls.filter(([event]) => event === "execute")).toHaveLength(0);
+
+    const { act: beforeDrop } = await control.controllerTurn();
+    socket.emit("disconnect");
+    await expect(beforeDrop("move", "town-square")).rejects.toThrow("superseded");
+    control.dispose();
   } finally {
     client.disconnect();
   }

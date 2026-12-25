@@ -71,8 +71,8 @@ export interface ClientToServerEvents extends GameEvents, Omit<import("@rmud3/sd
     ) => void
   ) => void;
   setPrimarySave: (instanceId: string) => void;
-  createNewSave: (saveName: string, difficulty: Difficulty, ready?: () => void) => void;
-  selectSave: (progressId: string, ready?: () => void) => void;
+  createNewSave: (saveName: string, difficulty: Difficulty, ready?: (result?: GameCommandResult) => void) => void;
+  selectSave: (progressId: string, ready?: (result?: GameCommandResult) => void) => void;
   deleteSave: (progressId: string) => void;
 }
 
