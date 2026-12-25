@@ -1,0 +1,98 @@
+# Full local stack: MongoDB + RMUD3 server (with web UI) + shared MCP server + scalable agents
+# using Docker Model Runner (Metal GPU on Apple Silicon).
+# Extends `mcp` and `agent` from packages/agent/docker-compose.yml to avoid duplication.
+#
+# Usage:
+#   RMUD3_MCP_FLEET_SECRET=replace-with-random-secret docker compose up --build --scale agent=5
+#
+# Note: agents on the `game` network can reach `server:80` for @rmud3/sdk bots.
+# Disable or restrict /preview/* on the server before running untrusted evaluations.
+services:
+  mongo:
+    image: mongo:8.0
+    volumes:
+      - mongo_data:/data/db
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      mongo:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: "80"
+      MONGODB_URI: mongodb://mongo:27017
+      DB_NAME: ${DB_NAME:-rmud3}
+      GAME_SEED: ${GAME_SEED:-}
+      DISCORD_BOT_SECRET: ${DISCORD_BOT_SECRET:-}
+    ports:
+      - "${GAME_PORT:-3000}:80"
+    networks:
+      - backend
+      - game
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:80/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    restart: unless-stopped
+
+  mcp:
+    extends:
+      file: packages/agent/docker-compose.yml
+      service: mcp
+    depends_on:
+      server:
+        condition: service_healthy
+    environment:
+      RMUD3_URL: http://server:80
+    ports:
+      - "${MCP_PORT:-4100}:4100"
+    networks:
+      - game
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4100/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  agent:
+    extends:
+      file: packages/agent/docker-compose.yml
+      service: agent
+    depends_on:
+      mcp:
+        condition: service_healthy
+    models:
+      llm:
+        endpoint_var: OLLAMA_URL
+        model_var: OLLAMA_MODEL
+    environment:
+      RMUD3_URL: http://server:80
+    networks:
+      - game
+
+models:
+  llm:
+    model: ${LLM_MODEL:-ai/qwen3:8B-Q4_K_M}
+    context_size: 32768
+
+volumes:
+  mongo_data:
+
+networks:
+  backend:
+    internal: true
+  game:

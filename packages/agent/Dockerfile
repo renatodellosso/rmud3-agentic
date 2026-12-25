@@ -15,8 +15,9 @@ COPY packages/agent/src packages/agent/src
 COPY packages/agent/prompt.md packages/agent/prompt.md
 
 RUN pnpm --filter @rmud3/sdk build && pnpm --filter @rmud3/agent build
-RUN pnpm --filter @rmud3/agent deploy --prod /opt/agent
-RUN pnpm --filter @rmud3/sdk deploy --prod /opt/sdk
+RUN node -e 'const fs=require("fs");const p=JSON.parse(fs.readFileSync("package.json","utf8"));delete p.dependencies;fs.writeFileSync("package.json",JSON.stringify(p,null,2));' \
+  && pnpm --filter @rmud3/agent deploy --legacy --prod /opt/agent \
+  && pnpm --filter @rmud3/sdk deploy --legacy --prod /opt/sdk
 
 FROM node:20-slim
 

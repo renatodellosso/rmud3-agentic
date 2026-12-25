@@ -5,11 +5,11 @@ import type { AgentConfig } from "./config.js";
 export function buildOpenCodeConfig(config: AgentConfig) {
   return {
     $schema: "https://opencode.ai/config.json",
-    providers: {
+    provider: {
       ollama: {
         name: "Ollama",
-        package: "@ai-sdk/openai-compatible",
-        settings: {
+        npm: "@ai-sdk/openai-compatible",
+        options: {
           baseURL: config.ollamaUrl,
         },
         models: {
@@ -21,23 +21,21 @@ export function buildOpenCodeConfig(config: AgentConfig) {
     },
     model: `ollama/${config.ollamaModel}`,
     mcp: {
-      servers: {
-        rmud3: {
-          type: "remote",
-          url: config.mcpUrl,
-          enabled: true,
-          headers: {
-            Authorization: `Bearer ${config.mcpToken}`,
-            "X-Agent-Id": config.agentId,
-          },
+      rmud3: {
+        type: "remote",
+        url: config.mcpUrl,
+        enabled: true,
+        headers: {
+          Authorization: `Bearer ${config.mcpToken}`,
+          "X-Agent-Id": config.agentId,
         },
       },
     },
     // Headless autonomous runs have no human to approve prompts.
     // Isolation is enforced at the Docker container boundary.
-    permissions: [
-      { action: "*", resource: "*", effect: "allow" },
-    ],
+    permission: {
+      "*": "allow",
+    },
   };
 }
 

@@ -48,10 +48,11 @@ describe("config & opencode config generation", () => {
       });
       const built = buildOpenCodeConfig(cfg);
       expect(built.model).toBe("ollama/llama3.1:8b");
-      expect(built.mcp.servers.rmud3.headers.Authorization).toBe("Bearer super-secret");
-      expect(built.mcp.servers.rmud3.headers["X-Agent-Id"]).toBe(cfg.agentId);
+      expect(built.provider.ollama.options.baseURL).toBe("http://ollama:11434/v1");
+      expect(built.mcp.rmud3.headers.Authorization).toBe("Bearer super-secret");
+      expect(built.mcp.rmud3.headers["X-Agent-Id"]).toBe(cfg.agentId);
       expect(cfg.agentId.length).toBeGreaterThan(0);
-      expect(built.permissions).toEqual([{ action: "*", resource: "*", effect: "allow" }]);
+      expect(built.permission).toEqual({ "*": "allow" });
 
       const path = writeOpenCodeConfig(cfg);
       expect(existsSync(path)).toBe(true);

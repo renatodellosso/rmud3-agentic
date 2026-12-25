@@ -61,24 +61,25 @@ export function projectView(state: GameState, options: ViewOptions = {}) {
 
 export function summarizeState(state: GameState, events: HostEvent[] = []): string {
   const lines: string[] = [
-    `[rev ${state.revision}] ${state.self.name} (Lv ${state.self.level}, HP ${state.self.health}/${state.self.maxHealth}) at ${state.location.name} (${state.location.id})`,
+    `[rev ${state.revision}] ${state.self.name} (Lv ${state.self.level}, HP ${state.self.health}/${state.self.maxHealth}) at ${state.location.name} (roomId="${state.location.id}")`,
   ];
-  const exits = state.location.exits.map(e => `${e.name} [${e.id}]`);
+  const exits = state.location.exits.map(e => `${e.name} (exitId="${e.id}")`);
   if (exits.length) lines.push(`Exits: ${exits.join(", ")}`);
   const entities = state.location.entities.map(e => {
-    const hp = e.health !== undefined
-      ? e.maxHealth ? ` HP ${e.health}/${e.maxHealth}` : ` HP ${e.health}`
-      : "";
-    const tag = e.interactable ? " (interactable)" : "";
-    return `${e.name} [${e._id}]${hp}${tag}`;
+    const meta: string[] = [`entityId="${e._id}"`];
+    if (e.health !== undefined) {
+      meta.push(e.maxHealth ? `HP ${e.health}/${e.maxHealth}` : `HP ${e.health}`);
+    }
+    if (e.interactable) meta.push("interactable");
+    return `${e.name} (${meta.join(", ")})`;
   });
   if (entities.length) lines.push(`Entities: ${entities.join(", ")}`);
   if (state.interactions.length) {
     lines.push(
       `Open interactions: ${state.interactions.map(i => {
-        const label = `${i.type}:${i.title ?? i.entityId} [${i.entityId}]`;
+        const label = `${i.type}${i.title ? `:${i.title}` : ""} (entityId="${i.entityId}")`;
         if (i.actions?.length) {
-          return `${label} actions=[${i.actions.map(a => `${a.id}:${a.text}`).join(", ")}]`;
+          return `${label} actions=[${i.actions.map(a => `actionId="${a.id}" ("${a.text}")`).join(", ")}]`;
         }
         if (i.recipes) return `${label} recipes=${i.recipes.length}`;
         if (i.inventory) return `${label} items=${i.inventory.items.length}`;
@@ -106,12 +107,21 @@ export function toolErr(payload: {
   code: string;
   message: string;
   retryHint: RetryHint;
+  summary?: string;
+  remainingMs?: number;
   [key: string]: unknown;
 }) {
   const body = { ok: false, ...payload };
+  const parts = [`${body.code}: ${body.message} (hint: ${body.retryHint})`];
+  if (typeof body.remainingMs === "number") {
+    parts.push(`Cooldown remaining: ${body.remainingMs}ms.`);
+  }
+  if (body.summary) {
+    parts.push(`\nCurrent state:\n${body.summary}`);
+  }
   return {
     isError: true,
-    content: [{ type: "text" as const, text: `${body.code}: ${body.message} (hint: ${body.retryHint})` }],
+    content: [{ type: "text" as const, text: parts.join(" ") }],
     structuredContent: body,
   };
 }

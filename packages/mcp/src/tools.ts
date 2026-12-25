@@ -263,9 +263,9 @@ export function registerTools(server: McpServer, host: GameHost) {
   server.registerTool(
     "start_interaction",
     {
-      description: "Open an interactable entity in the current room using its entity._id.",
+      description: "Open an interactable entity in the current room. Pass the exact hex entityId string (NOT the display name).",
       inputSchema: {
-        entityId: z.string().min(1),
+        entityId: z.string().min(1).describe("Exact hex entityId from Entities (e.g. 6b2e...), NOT the entity name."),
         observedRevision: revisionSchema,
       },
     },
@@ -276,10 +276,10 @@ export function registerTools(server: McpServer, host: GameHost) {
   server.registerTool(
     "choose_interaction_action",
     {
-      description: "Choose a string action ID from an open logOnly interaction menu (interaction.actions[].id).",
+      description: "Choose a string actionId from an open logOnly interaction menu. Pass only the actionId value (e.g. 'readSign'), NOT the label text.",
       inputSchema: {
-        entityId: z.string().min(1),
-        actionId: z.string().min(1),
+        entityId: z.string().min(1).describe("Exact hex entityId of the open interaction."),
+        actionId: z.string().min(1).describe("Exact actionId string only (e.g. 'readSign'), NOT 'readSign:Read Sign'."),
         observedRevision: revisionSchema,
       },
     },

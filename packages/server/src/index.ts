@@ -36,7 +36,7 @@ let active = false;
 
 export function createGameServer(options: GameServerOptions = {}) {
   dotenv.config();
-  const seed = options.seed ?? process.env.GAME_SEED ?? randomUUID();
+  const seed = options.seed || process.env.GAME_SEED || randomUUID();
   const world = createGameWorld({ seed, io: new Io(), persistence: "mongo" });
   let starting: Promise<{ port: number; socketPort: number }> | undefined;
   let stopping: Promise<void> | undefined;
@@ -77,7 +77,7 @@ export function createGameServer(options: GameServerOptions = {}) {
     active = true;
     try {
       const dev = options.dev ?? process.env.NODE_ENV !== "production";
-      const discord = options.discord ?? (!dev || !!process.env.START_DISCORD_BOT);
+      const discord = options.discord ?? (!!process.env.DISCORD_BOT_SECRET && (!dev || !!process.env.START_DISCORD_BOT));
       app = await options.web?.(dev);
       console.log(`> Game seed: ${seed}`);
       world.initialize();

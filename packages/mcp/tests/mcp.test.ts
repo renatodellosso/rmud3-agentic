@@ -2,7 +2,7 @@ import { jest, describe, test, expect } from "@jest/globals";
 import { EventEmitter } from "node:events";
 import { CommandOutcomeUnknown, type GameClient, type GameState } from "@rmud3/sdk";
 import { EventBuffer } from "../src/events.js";
-import { projectView, retryHintFor } from "../src/format.js";
+import { projectView, retryHintFor, summarizeState, toolErr } from "../src/format.js";
 import { GameHost } from "../src/host.js";
 import { createMcpServer } from "../src/server.js";
 
@@ -73,7 +73,11 @@ class MockClient extends EventEmitter {
   submit = jest.fn<GameClient["submit"]>();
   command = jest.fn<GameClient["command"]>();
   outcome = jest.fn<GameClient["outcome"]>();
-  listSaves = jest.fn<GameClient["listSaves"]>();
+  listSaves = jest.fn<GameClient["listSaves"]>().mockResolvedValue({
+    saves: [],
+    discordLinkCode: "",
+    linkedDiscordAccount: false,
+  });
   selectSave = jest.fn<GameClient["selectSave"]>();
   createSave = jest.fn<GameClient["createSave"]>();
   deleteSave = jest.fn<GameClient["deleteSave"]>();
@@ -138,6 +142,38 @@ describe("format helpers", () => {
     expect(retryHintFor("EXPIRED")).toBe("replan_with_new_revision");
     expect(retryHintFor("COOLDOWN")).toBe("wait");
     expect(retryHintFor("RATE_LIMITED")).toBe("backoff");
+  });
+
+  test("summarizeState and toolErr surface explicit IDs and refreshed state text", () => {
+    const state = makeState({
+      location: {
+        id: "docks",
+        name: "Docks",
+        description: "Rickety dock.",
+        entities: [{ _id: "6b2e0001", definitionId: "signPost", name: "Sign Post", interactable: true }],
+        exits: [{ id: "town-square", name: "Town Square" }],
+      },
+      interactions: [{
+        entityId: "6b2e0001",
+        type: "logOnly",
+        actions: [{ id: "readSign", text: "Read Sign" }],
+      }],
+    });
+    const summary = summarizeState(state);
+    expect(summary).toContain('exitId="town-square"');
+    expect(summary).toContain('entityId="6b2e0001"');
+    expect(summary).toContain('actionId="readSign" ("Read Sign")');
+
+    const err = toolErr({
+      code: "STALE_STATE",
+      message: "Expected revision 2, received 1.",
+      retryHint: "replan_with_new_revision",
+      summary,
+      remainingMs: 1200,
+    });
+    expect(err.content[0].text).toContain("Cooldown remaining: 1200ms.");
+    expect(err.content[0].text).toContain("Current state:");
+    expect(err.content[0].text).toContain('entityId="6b2e0001"');
   });
 });
 
@@ -260,6 +296,31 @@ describe("GameHost", () => {
       expect(client.signIn).toHaveBeenCalledTimes(2);
       expect(client.selectSave).toHaveBeenCalledTimes(2);
       expect(client.selectSave).toHaveBeenLastCalledWith("prog-1");
+    } finally {
+      host.dispose();
+    }
+  });
+
+  test("auto-selects an existing save when no saveId is configured", async () => {
+    const client = new MockClient();
+    client.listSaves.mockResolvedValueOnce({
+      saves: [
+        { instance: { _id: "i1", name: "Agent", saveName: "First", difficulty: "Normal" as GameState["self"]["difficulty"] }, progress: { _id: "prog-1" } },
+        { instance: { _id: "i2", name: "Agent", saveName: "Primary", difficulty: "Normal" as GameState["self"]["difficulty"] }, progress: { _id: "prog-2" } },
+      ],
+      primarySaveId: "i2",
+      discordLinkCode: "",
+      linkedDiscordAccount: false,
+    });
+    client.selectSave.mockResolvedValueOnce(makeState({ revision: 1 }));
+    const host = new GameHost({
+      url: "http://127.0.0.1:0",
+      credentials: { email: "a@b.com", password: "pw" },
+      client: client as unknown as GameClient,
+    });
+    try {
+      await host.observe();
+      expect(client.selectSave).toHaveBeenCalledWith("prog-2");
     } finally {
       host.dispose();
     }

@@ -46,6 +46,7 @@ export type ActionOutcome =
       message: string;
       retryHint: RetryHint;
       state?: ReturnType<typeof projectView>;
+      summary?: string;
       events: HostEvent[];
       remainingMs?: number;
     };
@@ -140,6 +141,13 @@ export class GameHost {
     if ((!this.authenticated || (this.reattach && this.credentials && "email" in this.credentials)) && this.credentials) {
       await this.authenticate();
     }
+    if (selectConfiguredSave && this.authenticated && !this.saveId && !this.latestState) {
+      const { saves, primarySaveId } = await this.client.listSaves();
+      const preferred = saves.find(save => save.instance._id === primarySaveId) ?? saves[0];
+      if (preferred) {
+        this.saveId = preferred.progress._id;
+      }
+    }
     if (selectConfiguredSave && this.saveId && (!this.latestState || this.reattach)) {
       const state = await this.client.selectSave(this.saveId);
       this.latestState = state;
@@ -196,6 +204,10 @@ export class GameHost {
     try {
       turn = await this.control.controllerTurn();
     } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      if (/select a character/i.test(msg)) {
+        throw new Error("No character save exists yet. Call create_save first.");
+      }
       if (!this.credentials || !("email" in this.credentials)) throw error;
       this.authenticated = false;
       this.reattach = true;
@@ -262,24 +274,28 @@ export class GameHost {
     const turn = this.activeTurn;
     if (!turn) {
       const state = await this.tryRefreshTurn();
+      const events = this.events.drain();
       return {
         ok: false,
         code: "STALE_STATE",
         message: "No active observation. Observe before acting.",
         retryHint: "replan_with_new_revision",
         state: state && projectView(state),
-        events: this.events.drain(),
+        summary: state && summarizeState(state, events),
+        events,
       };
     }
     if (turn.state.revision !== observedRevision) {
       const fresh = await this.tryRefreshTurn();
+      const events = this.events.drain();
       return {
         ok: false,
         code: "STALE_STATE",
-        message: `Expected revision ${turn.state.revision}, received ${observedRevision}.`,
+        message: `Expected revision ${fresh?.revision ?? turn.state.revision}, received ${observedRevision}.`,
         retryHint: "replan_with_new_revision",
         state: fresh && projectView(fresh),
-        events: this.events.drain(),
+        summary: fresh && summarizeState(fresh, events),
+        events,
       };
     }
 
@@ -301,18 +317,21 @@ export class GameHost {
       }
       const message = error instanceof Error ? error.message : String(error);
       const fresh = await this.tryRefreshTurn();
+      const events = this.events.drain();
       return {
         ok: false,
         code: "STALE_STATE",
         message,
         retryHint: "replan_with_new_revision",
         state: fresh && projectView(fresh),
-        events: this.events.drain(),
+        summary: fresh && summarizeState(fresh, events),
+        events,
       };
     }
 
     if (!result.success) {
       const fresh = await this.tryRefreshTurn();
+      const events = this.events.drain();
       let remainingMs: number | undefined;
       if (result.code === "COOLDOWN" && event === "activateAbility") {
         const abilityId = args[0];
@@ -325,7 +344,8 @@ export class GameHost {
         message: result.message,
         retryHint: retryHintFor(result.code),
         state: fresh && projectView(fresh),
-        events: this.events.drain(),
+        summary: fresh && summarizeState(fresh, events),
+        events,
         ...(remainingMs !== undefined ? { remainingMs } : {}),
       };
     }
