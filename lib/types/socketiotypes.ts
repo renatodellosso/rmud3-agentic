@@ -1,3 +1,4 @@
+import type { GameCommandResult } from "./gameCommand";
 import { LocationId } from "lib/gamedata/rawLocations";
 import Session from "./Session";
 import { GameState, PlayerSave, SerializedEJSON } from "./types";
@@ -12,7 +13,34 @@ export interface ServerToClientEvents {
   died: () => void;
 }
 
-export interface ClientToServerEvents {
+/**
+ * Gameplay events accept an optional final acknowledgment. A successful
+ * result confirms the server applied the command; state snapshots and
+ * background saves have their own lifecycle. Never infer failure from silence.
+ */
+export interface GameCommandArgs {
+  requestGameState: [];
+  move: [newLocationId: LocationId];
+  activateAbility: [abilityName: string, sourceName: string, targetIds: string[]];
+  startInteraction: [entityId: string];
+  interact: [entityId: string, action: string | number];
+  equip: [item: ItemInstance];
+  unequip: [item: ItemInstance];
+  dropItem: [item: SerializedEJSON<ItemInstance>];
+  kickGuildMember: [guildId: string, memberId: string];
+  chat: [message: string];
+  quickLoot: [];
+  pinRecipe: [entityId: string, recipeIndex: number];
+}
+
+export type GameCommand = keyof GameCommandArgs;
+export type GameAck = (result: GameCommandResult) => void;
+
+type GameEvents = {
+  [K in GameCommand]: (...args: [...GameCommandArgs[K], ack?: GameAck]) => void;
+};
+
+export interface ClientToServerEvents extends GameEvents {
   hello: () => void;
   ping: (callback: () => void) => void;
   signIn: (
@@ -45,22 +73,6 @@ export interface ClientToServerEvents {
   createNewSave: (saveName: string, difficulty: Difficulty, ready?: () => void) => void;
   selectSave: (progressId: string, ready?: () => void) => void;
   deleteSave: (progressId: string) => void;
-  requestGameState: () => void;
-  move: (newLocationId: LocationId) => void;
-  activateAbility: (
-    abilityName: string,
-    sourceName: string,
-    targetIds: string[]
-  ) => void;
-  startInteraction: (entityId: string) => void;
-  interact: (entityId: string, action: any) => void;
-  equip: (item: ItemInstance) => void;
-  unequip: (item: ItemInstance) => void;
-  dropItem: (item: SerializedEJSON<ItemInstance>) => void;
-  kickGuildMember(guildId: string, memberId: string): void;
-  chat: (message: string) => void;
-  quickLoot: () => void;
-  pinRecipe: (entityId: string, recipeIndex: number) => void;
 }
 
 export interface InterServerEvents {

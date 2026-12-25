@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import type { GameCommandResult, GameCommandFailure } from "lib/types/gameCommand";
 import Guild from "lib/types/Guild";
 import { regenerateDungeon } from "lib/dungeongeneration/regenerateDungeon";
 import { createServer } from "node:http";
@@ -58,6 +59,14 @@ afterEach(async () => {
   }
 });
 
+async function succeeds(ack: Promise<GameCommandResult>) {
+  expect(await ack).toEqual({ success: true });
+}
+
+async function rejects(ack: Promise<GameCommandResult>, code: GameCommandFailure["code"]) {
+  expect(await ack).toEqual({ success: false, code, message: expect.any(String) });
+}
+
 async function connect(): Promise<Client> {
   const socket: Client = io(url, {
     autoConnect: false,
@@ -103,9 +112,9 @@ function nextState(socket: Client, matches: (state: GameState) => boolean = () =
   });
 }
 
-function snapshot(socket: Client) {
+async function snapshot(socket: Client) {
   const result = nextState(socket);
-  socket.emit("requestGameState");
+  await succeeds(socket.timeout(timeout).emitWithAck("requestGameState"));
   return result;
 }
 
@@ -197,10 +206,9 @@ test("chat reaches both players exactly once and blank and oversized messages ar
   const message = "x".repeat(400);
   const received: string[] = [];
   bob.socket.on("addMessage", (line) => received.push(line));
-  alice.socket.emit("chat", "   ");
-  alice.socket.emit("chat", "x".repeat(401));
-  alice.socket.emit("chat", message);
-  // A state request following the messages is an ordered round trip.
+  await rejects(alice.socket.timeout(timeout).emitWithAck("chat", "   "), "INVALID_MESSAGE");
+  await rejects(alice.socket.timeout(timeout).emitWithAck("chat", "x".repeat(401)), "INVALID_MESSAGE");
+  await succeeds(alice.socket.timeout(timeout).emitWithAck("chat", message));
   const a = await snapshot(alice.socket);
   const b = await snapshot(bob.socket);
   expect(received).toEqual(["Alice: " + message]);
@@ -212,7 +220,7 @@ test("dead players cannot move or change their map", async () => {
   const { socket, instance, session } = await play("Alice");
   instance.health = 0;
   session.map.visited["town-square"] = false;
-  socket.emit("move", "town-square");
+  await rejects(socket.timeout(timeout).emitWithAck("move", "town-square"), "DEAD");
   const state = await snapshot(socket);
   expect(state.self.location).toBe("docks");
   expect(state.map.visited["town-square"]).toBe(false);
@@ -224,8 +232,7 @@ test("moving changes room membership and room notifications for both clients", a
   const bob = await play("Bob");
   const messages: string[] = [];
   bob.socket.on("addMessage", (line) => messages.push(line));
-  alice.socket.emit("move", "town-square");
-  await alice.socket.timeout(timeout).emitWithAck("ping");
+  await succeeds(alice.socket.timeout(timeout).emitWithAck("move", "town-square"));
   const state = await snapshot(bob.socket);
   expect(state.location.entities.some((entity) => entity._id.equals(alice.instance._id))).toBe(false);
   const moved = await snapshot(alice.socket);
@@ -291,9 +298,8 @@ test("quick loot transfers local stacks once and never loots another room", asyn
   const rooms = world.run(getLocations);
   rooms.docks.entities.add(nearby);
   rooms["town-square"].entities.add(remote);
-  socket.emit("quickLoot");
-  socket.emit("quickLoot");
-  await socket.timeout(timeout).emitWithAck("ping");
+  await succeeds(socket.timeout(timeout).emitWithAck("quickLoot"));
+  await rejects(socket.timeout(timeout).emitWithAck("quickLoot"), "NOTHING_TO_LOOT");
   expect(instance.inventory.getCountById("coal")).toBe(3);
   expect(nearby.inventory.getCountById("coal")).toBe(0);
   expect(remote.inventory.getCountById("coal")).toBe(7);
@@ -310,13 +316,11 @@ test("a real healing ability respects the source cooldown and rejects a forged s
   const sourceName = getAbilitySourceName(source);
   const max = instance.getMaxHealth();
   instance.health = max - 10;
-  socket.emit("activateAbility", ability.name, "forged", [target]);
-  await socket.timeout(timeout).emitWithAck("ping");
+  await rejects(socket.timeout(timeout).emitWithAck("activateAbility", ability.name, "forged", [target]), "UNKNOWN_ABILITY");
   expect(instance.health).toBe(max - 10);
   expect(instance.inventory.getCountById("healthPotion5")).toBe(3);
-  socket.emit("activateAbility", ability.name, sourceName, [target]);
-  socket.emit("activateAbility", ability.name, sourceName, [target]);
-  await socket.timeout(timeout).emitWithAck("ping");
+  await succeeds(socket.timeout(timeout).emitWithAck("activateAbility", ability.name, sourceName, [target]));
+  await rejects(socket.timeout(timeout).emitWithAck("activateAbility", ability.name, sourceName, [target]), "COOLDOWN");
   expect(instance.inventory.getCountById("healthPotion5")).toBe(2);
   expect(instance.health).toBe(max - 5);
   world.advance(100);
@@ -391,8 +395,7 @@ test("dropping more than the stack holds cannot create extra items", async () =>
   const room = world.run(getLocations).docks;
   const coal = instance.inventory.getById("coal")!;
   const payload = EJSON.stringify({ ...coal, amount: 100 });
-  socket.emit("dropItem", payload);
-  await socket.timeout(timeout).emitWithAck("ping");
+  await succeeds(socket.timeout(timeout).emitWithAck("dropItem", payload));
   const containers = Array.from(room.entities).filter(
     (entity): entity is ContainerInstance => entity instanceof ContainerInstance
   );
@@ -416,7 +419,7 @@ test("an unequip and equip round trip preserves the item across the wire", async
 
   const unequipped = nextState(socket);
   weapon.canActAt = new Date(0);
-  socket.emit("unequip", weapon);
+  await succeeds(socket.timeout(timeout).emitWithAck("unequip", weapon));
   const bag = await unequipped;
   expect(bag.self.equipment.items).toHaveLength(0);
   const sword = bag.self.inventory.items.find((item) => item.definitionId === "rustySword")!;
@@ -425,7 +428,7 @@ test("an unequip and equip round trip preserves the item across the wire", async
 
   const equipped = nextState(socket);
   sword.canActAt = new Date(0);
-  socket.emit("equip", sword);
+  await succeeds(socket.timeout(timeout).emitWithAck("equip", sword));
   const state = await equipped;
   expect(state.self.equipment.items[0].canActAt).toEqual(deadline);
   expect(state.self.equipment.items).toMatchObject([{ definitionId: "rustySword", amount: 1 }]);
@@ -499,8 +502,7 @@ test("invalid target count, IDs and predicates cannot consume a healing potion",
   const health = instance.getMaxHealth() - 5;
   instance.health = health;
   for (const targets of [[], [id, id], [id, new ObjectId().toString()], ["docks"], ["missing"]]) {
-    socket.emit("activateAbility", ability.name, name, targets);
-    await socket.timeout(timeout).emitWithAck("ping");
+    await rejects(socket.timeout(timeout).emitWithAck("activateAbility", ability.name, name, targets), "INVALID_TARGET");
     expect(instance.health).toBe(health);
     expect(instance.inventory.getCountById("healthPotion5")).toBe(2);
   }
@@ -544,29 +546,27 @@ test("an anvil recipe can be pinned and crafted once; old interactions expire on
   const started = nextState(socket, (state) =>
     state.interactions.some((entry) => entry.entityId.toString() === id)
   );
-  socket.emit("startInteraction", id);
+  await succeeds(socket.timeout(timeout).emitWithAck("startInteraction", id));
+  await rejects(socket.timeout(timeout).emitWithAck("startInteraction", id), "ALREADY_OPEN");
   const state = await started;
   expect(state.interactions).toHaveLength(1);
   const recipe = state.interactions[0].recipes![0];
   expect(recipe.input).toEqual({ ironBar: 1 });
-  socket.emit("pinRecipe", id, -1);
-  socket.emit("pinRecipe", id, 0.5);
-  await socket.timeout(timeout).emitWithAck("ping");
+  await rejects(socket.timeout(timeout).emitWithAck("pinRecipe", id, -1), "INVALID_ARGUMENT");
+  await rejects(socket.timeout(timeout).emitWithAck("pinRecipe", id, 0.5), "INVALID_ARGUMENT");
   expect(instance.pinnedRecipe).toBeUndefined();
-  socket.emit("pinRecipe", id, 0);
-  await socket.timeout(timeout).emitWithAck("ping");
+  await succeeds(socket.timeout(timeout).emitWithAck("pinRecipe", id, 0));
   expect(instance.pinnedRecipe?.input).toEqual(recipe.input);
-  socket.emit("interact", id, 9999);
-  await socket.timeout(timeout).emitWithAck("ping");
+  await rejects(socket.timeout(timeout).emitWithAck("interact", id, 9999), "INVALID_ACTION");
   expect(instance.vault.inventory.getCountById("ironBar")).toBe(1);
-  socket.emit("interact", id, 0);
-  await socket.timeout(timeout).emitWithAck("ping");
+  await succeeds(socket.timeout(timeout).emitWithAck("interact", id, 0));
+  await rejects(socket.timeout(timeout).emitWithAck("interact", id, 0), "MISSING_INPUT");
+  expect(session.interactions).toHaveLength(1);
   expect(instance.vault.inventory.getCountById("ironBar")).toBe(0);
   expect(instance.inventory.getCountById("rustySword")).toBe(1);
   instance.inventory.add(new ItemInstance("ironBar", 1), true);
-  socket.emit("move", "north-road-1");
-  socket.emit("interact", id, 0);
-  await socket.timeout(timeout).emitWithAck("ping");
+  await succeeds(socket.timeout(timeout).emitWithAck("move", "north-road-1"));
+  await rejects(socket.timeout(timeout).emitWithAck("interact", id, 0), "NOT_FOUND");
   expect(session.interactions).toEqual([]);
   expect(instance.inventory.getCountById("ironBar")).toBe(1);
   expect(instance.inventory.getCountById("rustySword")).toBe(1);
@@ -617,7 +617,7 @@ test("guild membership can only be revoked by the owner for a current member", a
     await Guild.upsert(otherGuild);
   });
   const guildId = guild._id.toString();
-  bob.socket.emit("kickGuildMember", guildId, alice.instance._id.toString());
+  await rejects(bob.socket.timeout(timeout).emitWithAck("kickGuildMember", guildId, alice.instance._id.toString()), "FORBIDDEN");
   alice.socket.emit("kickGuildMember", guildId, other.instance._id.toString());
   await Promise.all([snapshot(bob.socket), snapshot(alice.socket)]);
   expect(alice.instance.guildId?.equals(guild._id)).toBe(true);
@@ -629,7 +629,7 @@ test("guild membership can only be revoked by the owner for a current member", a
       if (message.includes("You have been kicked")) resolve(message);
     });
   });
-  alice.socket.emit("kickGuildMember", guildId, bob.instance._id.toString());
+  await succeeds(alice.socket.timeout(timeout).emitWithAck("kickGuildMember", guildId, bob.instance._id.toString()));
   expect(await removed).toContain(guild.name);
   expect(bob.instance.guildId).toBeUndefined();
   const saved = await world.run(() => Guild.fromId(guild._id));
@@ -661,9 +661,10 @@ test("a shop purchase spends the exact marked-up price and cannot be replayed wi
     instance.level = 10;
     instance.inventory.add(new ItemInstance("money", 3), true);
     const menu = await shop(instance, instance, undefined, undefined);
+    if (!menu || "success" in menu) throw new Error("Failed to open menu");
     expect(menu!.recipes![0].input).toEqual({ money: 3 });
-    await shop(instance, instance, menu, 0);
-    await shop(instance, instance, menu, 0);
+    expect(await shop(instance, instance, menu, 0)).toBe(menu);
+    expect(await shop(instance, instance, menu, 0)).toMatchObject({ success: false, code: "MISSING_INPUT" });
     expect(instance.getCraftingInventory().getCountById("meat")).toBe(1);
     expect(instance.getCraftingInventory().getCountById("money")).toBe(0);
   });
@@ -674,18 +675,25 @@ test("reforging charges once across the bag and vault and rejects invalid slots"
   await world.run(async () => {
     const { default: reforge } = await import("lib/gamedata/interactions/reforgeInteraction");
     const menu = reforge(instance, instance, undefined, undefined, "Forge");
+    if (!menu || "success" in menu) throw new Error("Failed to open menu");
     const sword = instance.equipment.items[0];
     const inventory = instance.getCraftingInventory();
     instance.inventory.add(new ItemInstance("money", 10), true);
     instance.vault.inventory.add(new ItemInstance("money", 15), true);
-    for (const index of [-1, 0.5, 1]) reforge(instance, instance, menu, index, "Forge");
+    for (const index of [-1, 0.5, 1]) {
+      expect(reforge(instance, instance, menu, index, "Forge")).toMatchObject({
+        success: false, code: "INVALID_ACTION",
+      });
+    }
     expect(inventory.getCountById("money")).toBe(25);
     expect(sword.reforge).toBeUndefined();
     reforge(instance, instance, menu, 0, "Forge");
     expect(inventory.getCountById("money")).toBe(0);
     expect(sword.reforge).toBeDefined();
     const rolled = sword.reforge;
-    reforge(instance, instance, menu, 0, "Forge");
+    expect(reforge(instance, instance, menu, 0, "Forge")).toMatchObject({
+      success: false, code: "MISSING_INPUT",
+    });
     expect(sword.reforge).toBe(rolled);
     expect(instance.equipment.items).toEqual([sword]);
   });
@@ -699,15 +707,18 @@ test("vault transfers respect capacity and reject malformed quantities", async (
     vault.maxWeight = 1;
     instance.inventory.add(new ItemInstance("coal", 4), true);
     const menu = transfer(instance, instance, undefined, undefined, vault, "Vault");
-    function move(amount: number, insert: boolean) {
+    if (!menu || "success" in menu) throw new Error("Failed to open menu");
+    const move = (amount: number, insert: boolean) => {
       const action = EJSON.stringify({ item: new ItemInstance("coal", amount), insert });
-      transfer(instance, instance, menu, action, vault, "Vault");
+      return transfer(instance, instance, menu, action, vault, "Vault");
+    };
+    for (const amount of [-1, 0.5, NaN]) {
+      expect(move(amount, true)).toMatchObject({ success: false, code: "INVALID_ARGUMENT" });
     }
-    for (const amount of [-1, 0.5, NaN]) move(amount, true);
     expect(instance.inventory.getCountById("coal")).toBe(4);
     expect(vault.getCountById("coal")).toBe(0);
     move(4, true);
-    move(2, true);
+    expect(move(2, true)).toMatchObject({ success: false, code: "NO_SPACE" });
     expect(instance.inventory.getCountById("coal")).toBe(2);
     expect(vault.getCountById("coal")).toBe(2);
     move(4, false);
@@ -912,4 +923,81 @@ test("losing guild membership blocks opening and reusing guild storage", async (
   await socket.timeout(timeout).emitWithAck("ping");
   expect(instance.inventory.getCountById("coal")).toBe(2);
   expect((await world.run(() => Guild.fromId(guild._id)))!.storage.getCountById("coal")).toBe(0);
+});
+
+test("gameplay acknowledgments distinguish missing credentials, character selection and malformed packets", async () => {
+  const guest = await connect();
+  await rejects(guest.timeout(timeout).emitWithAck("requestGameState"), "UNAUTHENTICATED");
+  const menu = await register("Alice");
+  await rejects(menu.socket.timeout(timeout).emitWithAck("quickLoot"), "NO_PLAYER");
+  const { socket, instance } = await play("Bob");
+  // Deliberately bypass the typed payloads as a third-party client can.
+  const raw: Socket = socket;
+  await rejects(raw.timeout(timeout).emitWithAck("move"), "INVALID_ARGUMENT");
+  await rejects(raw.timeout(timeout).emitWithAck("quickLoot", "extra"), "INVALID_ARGUMENT");
+  await rejects(raw.timeout(timeout).emitWithAck("activateAbility", "hit", "sword", [null]), "INVALID_ARGUMENT");
+  await rejects(raw.timeout(timeout).emitWithAck("equip", null), "INVALID_ARGUMENT");
+  await rejects(raw.timeout(timeout).emitWithAck("kickGuildMember", "bad", "bad"), "INVALID_ARGUMENT");
+  await rejects(socket.timeout(timeout).emitWithAck("dropItem", "{bad"), "INVALID_ARGUMENT");
+  await rejects(socket.timeout(timeout).emitWithAck("move", "workshop"), "INVALID_EXIT");
+  await rejects(socket.timeout(timeout).emitWithAck("startInteraction", new ObjectId().toString()), "NOT_FOUND");
+  await rejects(socket.timeout(timeout).emitWithAck("pinRecipe", new ObjectId().toString(), 0), "NOT_OPEN");
+  const absent = new ItemInstance("coal", 1);
+  await rejects(socket.timeout(timeout).emitWithAck("unequip", absent), "ITEM_NOT_FOUND");
+  expect(instance.location).toBe("docks");
+  await succeeds(socket.timeout(timeout).emitWithAck("chat", "still playing"));
+  expect((await snapshot(socket)).chatMessages).toEqual([{ user: "Bob", message: "still playing" }]);
+});
+
+test("the acknowledgment reports an ability that rejected its effect", async () => {
+  const { socket, instance } = await play("Alice");
+  const { jest } = await import("@jest/globals");
+  const { ability, source } = world.run(() => {
+    instance.inventory.add(new ItemInstance("healthPotion5", 1));
+    const potion = instance.inventory.getById("healthPotion5")!;
+    return instance.getAbilities().find(entry => entry.source === potion)!;
+  });
+  instance.health = instance.getMaxHealth() - 10;
+  // The potion creates a fresh ability on every lookup. Supply the same
+  // effect to the socket handler so it exercises the real player rejection path.
+  const rejected = jest.spyOn(ability, "activate").mockReturnValueOnce(false);
+  const lookup = jest.spyOn(instance, "getAbilities").mockReturnValueOnce([{ ability, source }]);
+  try {
+    await rejects(socket.timeout(timeout).emitWithAck(
+      "activateAbility", ability.name, getAbilitySourceName(source), [instance._id.toString()]
+    ), "ABILITY_FAILED");
+    expect(rejected).toHaveBeenCalledTimes(1);
+    expect(instance.inventory.getCountById("healthPotion5")).toBe(1);
+    expect(instance.health).toBe(instance.getMaxHealth() - 10);
+  } finally {
+    lookup.mockRestore();
+    rejected.mockRestore();
+  }
+});
+
+test("a rejected async command returns one sanitized error and leaves the connection usable", async () => {
+  const { socket, instance } = await play("Alice");
+  const { jest } = await import("@jest/globals");
+  const exception = new Error("private database diagnostic");
+  const read = jest.spyOn(Guild, "fromId").mockRejectedValueOnce(exception);
+  const log = jest.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const member = instance._id.toString();
+    const replies: GameCommandResult[] = [];
+    await new Promise<void>((resolve, reject) => {
+      const deadline = setTimeout(() => reject(new Error("Missing command acknowledgment")), timeout);
+      socket.emit("kickGuildMember", new ObjectId().toString(), member, result => {
+        clearTimeout(deadline);
+        replies.push(result);
+        resolve();
+      });
+    });
+    await succeeds(socket.timeout(timeout).emitWithAck("chat", "online"));
+    expect(replies).toEqual([{ success: false, code: "INTERNAL_ERROR", message: expect.any(String) }]);
+    expect(JSON.stringify(replies)).not.toContain(exception.message);
+    expect(log).toHaveBeenCalledWith("Gameplay command failed", "kickGuildMember", exception);
+  } finally {
+    read.mockRestore();
+    log.mockRestore();
+  }
 });

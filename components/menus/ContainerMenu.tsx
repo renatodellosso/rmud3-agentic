@@ -1,5 +1,5 @@
 import { Interaction } from "lib/types/entity";
-import { socket } from "lib/socket";
+import { sendGameCommand } from "lib/socket";
 import items from "lib/gamedata/items";
 import { ItemInstance } from "lib/types/item";
 import { useEffect, useState } from "react";
@@ -43,7 +43,7 @@ function ItemEntry({
       insert: viewPlayerInventory,
     };
 
-    socket.emit("interact", entityId, EJSON.stringify(itemData));
+    sendGameCommand("interact", entityId, EJSON.stringify(itemData));
   }
 
   function setValidAmount(amount: number) {
@@ -109,7 +109,7 @@ export default function ContainerMenu({
         <button
           onClick={() => {
             // Close the container interaction
-            socket.emit("interact", interaction.entityId.toString(), "exit");
+            sendGameCommand("interact", interaction.entityId.toString(), "exit");
           }}
           className="px-1"
         >

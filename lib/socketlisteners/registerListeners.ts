@@ -4,7 +4,7 @@ import Difficulty from "lib/types/Difficulty";
 import { ObjectId } from "bson";
 import { AsyncResource } from "node:async_hooks";
 import registerAuthListeners from "./registerAuthListeners";
-import registerGameListeners from "./registerGameListeners";
+import registerGameListeners, { isGameCommand } from "./registerGameListeners";
 import registerSaveListeners from "./registerSaveListeners";
 import { TypedServer, TypedSocket } from "lib/types/socketioserverutils";
 
@@ -40,6 +40,8 @@ function registerSocketListeners(socket: TypedSocket) {
 // Valid acknowledgements still run even when no character has been selected.
 function acceptPacket(socket: TypedSocket, event: string, args: unknown[]) {
   const [first, second, third] = args;
+  // Gameplay listeners perform their own checks so rejections can be acknowledged.
+  if (isGameCommand(event)) return true;
   const session = socket.data.session;
   if (session && getSessionManager().getSession(session._id) !== session) return false;
   if (session?.playerInstanceId && getSocket(session.playerInstanceId) !== socket) return false;
@@ -66,21 +68,5 @@ function acceptPacket(socket: TypedSocket, event: string, args: unknown[]) {
     case "createNewSave":
       return !!socket.data.session && typeof first === "string" && Object.values(Difficulty).includes(second as Difficulty);
   }
-  if (!socket.data.session?.playerInstanceId) return false;
-  switch (event) {
-    case "kickGuildMember":
-      return validId(first) && validId(second);
-    case "chat":
-    case "move":
-      return typeof first === "string";
-    case "activateAbility":
-      return typeof first === "string" && typeof second === "string" &&
-        Array.isArray(third) && third.every((id) => typeof id === "string");
-    case "startInteraction":
-    case "interact":
-    case "pinRecipe":
-      return validId(first);
-    default:
-      return true;
-  }
+  return true;
 }

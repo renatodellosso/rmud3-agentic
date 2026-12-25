@@ -18,20 +18,90 @@ import { ContainerInstance } from "lib/types/entities/container";
 import { DirectInventory } from "lib/types/Inventory";
 import getPlayerManager from "lib/PlayerManager";
 import Guild from "lib/types/Guild";
+import getSessionManager from "lib/SessionManager";
+import { getSocket } from "lib/getSocketsByPlayerInstanceIds";
+import type { GameCommand, GameCommandArgs } from "lib/types/socketiotypes";
+import { failure, type GameCommandResult } from "lib/types/gameCommand";
+
+const text = (value: unknown): value is string => typeof value === "string";
+const id = (value: unknown) => text(value) && ObjectId.isValid(value);
+const index = (value: unknown) => Number.isSafeInteger(value) && Number(value) >= 0;
+const item = (value: unknown) => !!value && typeof value === "object" &&
+  "definitionId" in value && text(value.definitionId) &&
+  "amount" in value && Number.isSafeInteger(value.amount) && Number(value.amount) > 0;
+
+type Validator = (value: unknown) => boolean;
+const validators: Record<GameCommand, Validator[]> = {
+  requestGameState: [],
+  move: [text],
+  activateAbility: [text, text, value => Array.isArray(value) && value.every(text)],
+  startInteraction: [id],
+  interact: [id, value => text(value) || index(value)],
+  equip: [item],
+  unequip: [item],
+  dropItem: [text],
+  kickGuildMember: [id, id],
+  chat: [text],
+  quickLoot: [],
+  pinRecipe: [id, index],
+};
+
+export function isGameCommand(event: string): event is GameCommand {
+  return Object.prototype.hasOwnProperty.call(validators, event);
+}
+
+function checkPlayer(socket: TypedSocket) {
+  const session = socket.data.session;
+  if (!session || getSessionManager().getSession(session._id) !== session) {
+    return failure("UNAUTHENTICATED");
+  }
+  if (!session.playerInstanceId || !session.playerProgressId) return failure("NO_PLAYER");
+  if (getSocket(session.playerInstanceId) !== socket) return failure("NOT_OWNER");
+  if (!getPlayerManager().getPlayerByInstanceId(session.playerInstanceId)) return failure("NO_PLAYER");
+}
 
 export default function registerGameListeners(socket: TypedSocket) {
-  socket.on("requestGameState", () => {
-    updateGameState(socket);
+  function on<K extends GameCommand>(
+    event: K,
+    run: (...args: GameCommandArgs[K]) => GameCommandResult | Promise<GameCommandResult>
+  ) {
+    async function handle(packet: unknown[]): Promise<GameCommandResult> {
+      const denied = checkPlayer(socket);
+      if (denied) return denied;
+      const checks = validators[event];
+      if (packet.length !== checks.length || !checks.every((test, i) => test(packet[i]))) {
+        return failure("INVALID_ARGUMENT");
+      }
+      return run(...packet as GameCommandArgs[K]);
+    }
+
+    socket.on(event as GameCommand, (...packet: unknown[]) => {
+      const last = packet[packet.length - 1];
+      const ack = typeof last === "function" ? last : undefined;
+      if (ack) packet.pop();
+      // Acknowledgments are optional for older clients. Settle once, including
+      // synchronous exceptions and rejected async handlers.
+      handle(packet).catch(error => {
+        console.error("Gameplay command failed", event, error);
+        return failure("INTERNAL_ERROR");
+      }).then(result => {
+        ack?.(result);
+      });
+    });
+  }
+
+  on("requestGameState", async () => {
+    await updateGameState(socket);
+    return { success: true };
   });
 
-  socket.on("move", (exitId: LocationId) => {
+  on("move", async (exitId: LocationId) => {
     const player = getPlayer(socket);
 
-    if (player.instance.health <= 0) return;
-
+    if (player.instance.health <= 0) return failure("DEAD");
 
     const current = getLocations()[player.instance.location];
-    if (!current.exits.has(exitId) || !getLocations()[exitId]) return;
+    if (!current.exits.has(exitId) || !getLocations()[exitId]) return failure("INVALID_EXIT");
     player.instance.move(exitId);
 
     const session = socket.data.session!;
@@ -39,10 +109,11 @@ export default function registerGameListeners(socket: TypedSocket) {
     session.map.addLocation(exitId);
     session.map.visited[exitId] = true;
 
-    updateGameState(socket);
+    await updateGameState(socket);
+    return { success: true };
   });
 
-  socket.on(
+  on(
     "activateAbility",
     (abilityName: string, sourceName: string, targetIds: string[]) => {
       const player = getPlayer(socket);
@@ -55,17 +126,13 @@ export default function registerGameListeners(socket: TypedSocket) {
           getAbilitySourceName(a.source) === sourceName
       );
 
-      if (!ability) {
-        console.error(
-          `Ability ${abilityName} with source ${sourceName} not found for player ${player.instance.name}`
-        );
-        return;
-      }
+      if (!ability) return failure("UNKNOWN_ABILITY");
 
       const { source } = ability;
-      if (gameDate() < source.canActAt || player.instance.health <= 0) return;
+      if (player.instance.health <= 0) return failure("DEAD");
+      if (gameDate() < source.canActAt) return failure("COOLDOWN");
       const count = getFromOptionalFunc(ability.ability.getTargetCount, player.instance, source);
-      if (targetIds.length !== count || new Set(targetIds).size !== count) return;
+      if (targetIds.length !== count || new Set(targetIds).size !== count) return failure("INVALID_TARGET");
 
       const room = getLocations()[player.instance.location];
       const validTargets = getValidTargets(player.instance, ability);
@@ -74,184 +141,136 @@ export default function registerGameListeners(socket: TypedSocket) {
         const target = validTargets.find((candidate) =>
           candidate === room ? id === room.id : "_id" in candidate && candidate._id.toString() === id
         );
-        if (!target) return;
+        if (!target) return failure("INVALID_TARGET");
         targets.push(target);
       }
 
-      player.instance.activateAbility(ability.ability, targets, source);
+      if (!player.instance.activateAbility(ability.ability, targets, source)) {
+        return failure("ABILITY_FAILED");
+      }
 
       const session = socket.data.session!;
       session.map.addLocation(player.instance.location);
+      return { success: true };
     }
   );
 
-  socket.on("startInteraction", async (entityId: string) => {
-    if (
-      socket.data.session?.interactions.find(
-        (i) => i.entityId.toString() === entityId
-      )
-    ) {
-      return;
-    }
-
-    const player = getPlayer(socket);
-
-    if (player.instance.health <= 0) return;
-
-    const entity = Array.from(
-      getLocations()[player.instance.location].entities
-    ).find((e) => e._id.toString() === entityId);
-
-    if (!entity) {
-      return;
-    }
-
+  on("startInteraction", async (entityId) => {
+    const { instance } = getPlayer(socket);
+    if (instance.health <= 0) return failure("DEAD");
+    const alreadyOpen = () => socket.data.session!.interactions.some(entry => entry.entityId.toString() === entityId);
+    if (alreadyOpen()) return failure("ALREADY_OPEN");
+    const room = getLocations()[instance.location];
+    const entity = Array.from(room.entities).find(e => e._id.toString() === entityId);
+    if (!entity) return failure("NOT_FOUND");
     const def = entities[entity.definitionId];
-
-    if (!def.interact || (def.canInteract && !def.canInteract(entity, player.instance))) {
-      return;
+    if (!def.interact || (def.canInteract && !def.canInteract(entity, instance))) {
+      return failure("FORBIDDEN");
     }
 
-    const interaction = await def.interact(
-      entity,
-      player.instance,
-      undefined,
-      undefined
-    );
-
-    if (!socket.connected) return;
-    if (interaction &&
-        (!def.canInteract || def.canInteract(entity, player.instance)) &&
-        player.instance.location === entity.location &&
-        !socket.data.session!.interactions.some((open) => open.entityId.equals(entity._id))) {
+    const interaction = await def.interact(entity, instance, undefined, undefined);
+    if (interaction && "success" in interaction) return interaction;
+    if (!socket.connected || instance.location !== room.id || !room.entities.has(entity) ||
+        (def.canInteract && !def.canInteract(entity, instance))) return failure("STALE_INTERACTION");
+    // Some interactions, such as reading the quest board, complete immediately.
+    if (interaction) {
+      if (alreadyOpen()) return failure("ALREADY_OPEN");
       socket.data.session!.interactions.push(interaction);
     }
-
-    getIo().updateGameState(player.instance._id.toString());
+    await updateGameState(socket);
+    return { success: true };
   });
 
-  socket.on("interact", async (entityId: string, action: any) => {
-    const player = getPlayer(socket);
-
-    if (player.instance.health <= 0) return;
-
-    const entity = Array.from(
-      getLocations()[player.instance.location].entities
-    ).find((e) => e._id.toString() === entityId);
-
-    const interaction = socket.data.session?.interactions.find(
-      (i) => i.entityId.toString() === entityId
-    );
-
-    if (!entity) {
-      return;
-    }
-
-    if (!interaction) {
-      return;
-    }
-
+  on("interact", async (entityId, action) => {
+    const { instance } = getPlayer(socket);
+    if (instance.health <= 0) return failure("DEAD");
+    const room = getLocations()[instance.location];
+    const entity = Array.from(room.entities).find(e => e._id.toString() === entityId);
+    if (!entity) return failure("NOT_FOUND");
+    const session = socket.data.session!;
+    const interaction = session.interactions.find(i => i.entityId.toString() === entityId);
+    if (!interaction) return failure("NOT_OPEN");
     const def = entities[entity.definitionId];
-    if (!def.interact || (def.canInteract && !def.canInteract(entity, player.instance))) {
-      return;
+    if (!def.interact || (def.canInteract && !def.canInteract(entity, instance))) {
+      return failure("FORBIDDEN");
+    }
+    if (interaction.actions && !interaction.actions.some(option => option.id === action)) {
+      return failure("INVALID_ACTION");
     }
 
-    if (typeof action === "number" && (!Number.isSafeInteger(action) || action < 0)) return;
-    const newInteraction = await def.interact(
-      entity,
-      player.instance,
-      interaction,
-      action
-    );
-
-    if (!socket.connected || (def.canInteract && !def.canInteract(entity, player.instance)) ||
-        player.instance.location !== entity.location ||
-        !socket.data.session!.interactions.includes(interaction)) return;
-    if (newInteraction) {
-      const index = socket.data.session!.interactions.findIndex(
-        (i) => i.entityId.toString() === entityId
-      );
-
-      socket.data.session!.interactions[index!] = newInteraction;
-    } else
-      socket.data.session!.interactions =
-        socket.data.session!.interactions.filter(
-          (i) => i.entityId.toString() !== entityId
-        );
-
-    getIo().updateGameState(player.instance._id.toString());
+    const next = await def.interact(entity, instance, interaction, action);
+    if (next && "success" in next) return next;
+    const position = session.interactions.indexOf(interaction);
+    if (!socket.connected || instance.location !== room.id || position < 0) {
+      return failure("STALE_INTERACTION");
+    }
+    if (next) session.interactions[position] = next;
+    else session.interactions.splice(position, 1);
+    await updateGameState(socket);
+    return { success: true };
   });
 
-  socket.on("equip", (item) => {
+  on("equip", async (item) => {
     const player = getPlayer(socket);
 
-    if (player.instance.health <= 0) return;
+    if (player.instance.health <= 0) return failure("DEAD");
 
     if (
       player.instance.equipment.items.length >=
       player.instance.equipment.getCapacity(player.instance)
     ) {
-      return;
+      return failure("NO_SPACE");
     }
 
     const stored = item && player.instance.inventory.get(item);
-    if (!stored || !player.instance.equipment.canEquip(player.instance, stored)) return;
+    if (!stored) return failure("ITEM_NOT_FOUND");
+    if (!player.instance.equipment.canEquip(player.instance, stored)) return failure("CANNOT_EQUIP");
     const equipped = new ItemInstance(
       stored.definitionId, 1, stored.reforge, stored.guildId, stored.guildName,
       stored.canActAt, stored.lastActedAt
     );
-    player.instance.equipment.equip(player.instance, equipped);
+    if (!player.instance.equipment.equip(player.instance, equipped)) return failure("CANNOT_EQUIP");
     player.instance.inventory.remove(equipped);
 
-    getIo().updateGameState(player.instance._id.toString());
+    await getIo().updateGameState(player.instance._id.toString());
     savePlayer(player.instance);
+    return { success: true };
   });
 
-  socket.on("unequip", (item) => {
+  on("unequip", async (item) => {
     const player = getPlayer(socket);
 
-    if (player.instance.health <= 0) return;
+    if (player.instance.health <= 0) return failure("DEAD");
 
     const equipped = item && player.instance.equipment.items.find(
       candidate => areItemInstancesEqual(candidate, item)
     );
-    if (!equipped || !player.instance.equipment.unequip(equipped)) return;
+    if (!equipped || !player.instance.equipment.unequip(equipped)) return failure("ITEM_NOT_FOUND");
     player.instance.inventory.add(equipped, true);
 
-    getIo().updateGameState(player.instance._id.toString());
+    await getIo().updateGameState(player.instance._id.toString());
     savePlayer(player.instance);
+    return { success: true };
   });
 
-  socket.on("dropItem", (itemEjson) => {
+  on("dropItem", async (itemEjson) => {
     let item: ItemInstance;
     try {
       item = EJSON.parse(itemEjson) as ItemInstance;
     } catch {
-      return;
+      return failure("INVALID_ARGUMENT");
     }
-    if (!item || !Number.isSafeInteger(item.amount) || item.amount <= 0) return;
+    if (!item || typeof item !== "object" || !Number.isSafeInteger(item.amount) || item.amount <= 0) return failure("INVALID_ARGUMENT");
 
     const player = getPlayer(socket);
 
-    if (player.instance.health <= 0) return;
+    if (player.instance.health <= 0) return failure("DEAD");
 
     const location = getLocations()[player.instance.location];
 
-    if (!player.instance.inventory.get(item)) {
-      return;
-    }
-
-    if (item.amount <= 0) {
-      return;
-    }
-
-    const foundItem = EJSON.parse(
-      EJSON.stringify(player.instance.inventory.get(item))
-    ) as ItemInstance;
-    if (!foundItem) {
-      return;
-    }
-
+    const stored = player.instance.inventory.get(item);
+    if (!stored) return failure("ITEM_NOT_FOUND");
+    const foundItem = EJSON.parse(EJSON.stringify(stored)) as ItemInstance;
     restoreFieldsAndMethods(
       foundItem,
       new ItemInstance(
@@ -269,20 +288,19 @@ export default function registerGameListeners(socket: TypedSocket) {
       console.warn(
         `Cannot drop item ${foundItem.definitionId} with non-positive amount.`
       );
-      return;
+      return failure("ITEM_NOT_FOUND");
     }
 
     let itemAdded = false;
 
-    for (let entity of Array.from(location.entities)) {
-      let container: ContainerInstance = entity as ContainerInstance;
-
-      if (container.name.includes(foundItem.getName())) {
+    for (const container of Array.from(location.entities)) {
+      if (container instanceof ContainerInstance && container.name.includes(foundItem.getName())) {
         container.inventory.add(foundItem);
         container.name = `${foundItem.getName()} x${container.inventory.getCountById(
           foundItem.definitionId
         )}`;
         itemAdded = true;
+        break;
       }
     }
 
@@ -304,10 +322,12 @@ export default function registerGameListeners(socket: TypedSocket) {
         foundItem.amount
       }.`
     );
-    getIo().updateGameStateForRoom(location.id);
+    savePlayer(player.instance);
+    await getIo().updateGameStateForRoom(location.id);
+    return { success: true };
   });
 
-  socket.on("kickGuildMember", async (guildId: string, memberId: string) => {
+  on("kickGuildMember", async (guildId: string, memberId: string) => {
     const playerManager = getPlayerManager();
 
     const kicker = getPlayer(socket);
@@ -317,25 +337,24 @@ export default function registerGameListeners(socket: TypedSocket) {
     );
 
     if (!kickee) {
-      return;
+      return failure("NOT_FOUND");
     }
 
     const guild = await Guild.fromId(new ObjectId(guildId));
 
-    if (!guild) {
-      return;
-    }
+    if (!guild) return failure("NOT_FOUND");
+    if (!socket.connected) return failure("NOT_OWNER");
 
     if (!guild.members.some((id) => id.equals(kicker.instance._id))) {
-      return;
+      return failure("FORBIDDEN");
     }
 
     if (!guild.owner || !kicker.instance._id.equals(guild.owner)) {
-      return;
+      return failure("FORBIDDEN");
     }
 
     if (!kickee.guildId?.equals(guild._id) || kickee._id.equals(guild.owner) ||
-        !guild.members.some((member) => member.equals(kickee._id))) return;
+        !guild.members.some((member) => member.equals(kickee._id))) return failure("FORBIDDEN");
 
     kickee.guildId = undefined;
     guild.members = guild.members.filter(
@@ -351,42 +370,44 @@ export default function registerGameListeners(socket: TypedSocket) {
       kicker.instance.location,
       `${kicker.instance.name} has kicked ${kickee.name} from the guild ${guild.name}.`
     );
-    io.updateGameStateForRoom(kicker.instance.location);
+    await io.updateGameStateForRoom(kicker.instance.location);
 
-    io.sendMsgToPlayer(
-      kickee._id.toString(),
-      `You have been kicked from the guild ${guild.name} by ${kicker.instance.name}.`
-    );
-    io.updateGameState(kickee._id.toString());
+    if (getSocket(kickee._id)?.connected) {
+      await io.sendMsgToPlayer(
+        kickee._id.toString(),
+        `You have been kicked from the guild ${guild.name} by ${kicker.instance.name}.`
+      );
+      await io.updateGameState(kickee._id.toString());
+    }
+    return { success: true };
   });
 
-  socket.on("chat", (message: string) => {
+  on("chat", async (message: string) => {
     const player = getPlayer(socket);
 
-    if (!message || message.trim() === "") {
-      return;
+    if (!message.trim() || message.length > 400) {
+      return failure("INVALID_MESSAGE");
     }
 
-    if (message.length > 400) {
-      return;
-    }
-
-    getIo().addChatMessage(player.instance.name, message);
+    await getIo().addChatMessage(player.instance.name, message);
+    return { success: true };
   });
 
-  socket.on("quickLoot", () => {
+  on("quickLoot", async () => {
     const player = getPlayer(socket);
-    if (player.instance.health <= 0) return;
+    if (player.instance.health <= 0) return failure("DEAD");
     const location = getLocations()[player.instance.location];
 
     if (!location) {
-      return;
+      return failure("NOT_FOUND");
     }
 
     const containers = Array.from(location.entities).filter(
       (entity) => entity instanceof ContainerInstance
     ) as ContainerInstance[];
 
+    if (!containers.some(container => container.inventory.getItems().length)) return failure("NOTHING_TO_LOOT");
+    let looted = 0;
     for (const container of containers) {
       for (const item of [...container.inventory.getItems()]) {
         const transferredAmount = player.instance
@@ -394,6 +415,7 @@ export default function registerGameListeners(socket: TypedSocket) {
           .add(item);
 
         if (!transferredAmount) continue;
+        looted += transferredAmount;
         container.inventory.remove(
           restoreFieldsAndMethods(
             {
@@ -405,30 +427,37 @@ export default function registerGameListeners(socket: TypedSocket) {
         );
       }
     }
+    if (!looted) return failure("NO_SPACE");
+    savePlayer(player.instance);
+    await getIo().updateGameStateForRoom(location.id);
+    return { success: true };
   });
 
-  socket.on("pinRecipe", (entityId: string, recipeIndex: number) => {
+  on("pinRecipe", async (entityId, recipeIndex) => {
     const player = getPlayer(socket);
+    if (player.instance.health <= 0) return failure("DEAD");
     const interaction = socket.data.session?.interactions.find(
       (i) => i.entityId.toString() === entityId
     );
 
     if (!interaction || !interaction.recipes) {
-      return;
+      return failure("NOT_OPEN");
     }
 
-    if (!Number.isInteger(recipeIndex) || recipeIndex < 0 || recipeIndex >= interaction.recipes.length) {
-      return;
+    if (recipeIndex >= interaction.recipes.length) {
+      return failure("INVALID_ACTION");
     }
 
+    const room = getLocations()[player.instance.location];
+    const entity = Array.from(room.entities).find(e => e._id.toString() === entityId);
+    if (!entity) return failure("STALE_INTERACTION");
     const recipe = interaction.recipes[recipeIndex];
 
-    if (!recipe) {
-      return;
-    }
+    if (!recipe) return failure("INVALID_ACTION");
 
     player.instance.pinnedRecipe = recipe;
 
-    getIo().updateGameState(player.instance._id.toString());
+    await getIo().updateGameState(player.instance._id.toString());
+    return { success: true };
   });
 }

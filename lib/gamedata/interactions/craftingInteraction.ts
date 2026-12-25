@@ -1,5 +1,6 @@
+import { failure } from "lib/types/gameCommand";
 import { getIo } from "lib/ClientFriendlyIo";
-import { EntityInstance, Interaction } from "lib/types/entity";
+import { EntityInstance, Interaction, InteractionResult } from "lib/types/entity";
 import { PlayerInstance } from "lib/types/entities/player";
 import { RecipeGroup } from "lib/types/Recipe";
 import { savePlayer } from "lib/utils";
@@ -12,13 +13,13 @@ export default function craftingInteraction(
   player: PlayerInstance,
   interaction: Interaction | undefined,
   action: any
-) => Promise<Interaction | undefined> {
+) => Promise<InteractionResult> {
   return (
     entity: EntityInstance,
     player: PlayerInstance,
     interaction: Interaction | undefined,
     action: any
-  ): Promise<Interaction | undefined> => {
+  ): Promise<InteractionResult> => {
     if (interaction === undefined) {
       // Initialize interaction if not provided
       return Promise.resolve({
@@ -31,15 +32,15 @@ export default function craftingInteraction(
 
     if (action === "exit") return Promise.resolve(undefined); // Close the interaction
 
-    if (typeof action !== "number") return Promise.resolve(interaction);
+    if (typeof action !== "number" || !Number.isSafeInteger(action)) return Promise.resolve(failure("INVALID_ACTION"));
 
     if (action < 0 || action >= recipes.getAllowedRecipes(player).length) {
-      return Promise.resolve(interaction); // Invalid action index
+      return Promise.resolve(failure("INVALID_ACTION")); // Invalid action index
     }
 
     const recipe = recipes.getAllowedRecipes(player)[action];
     if (!recipe) {
-      return Promise.resolve(interaction); // No recipe found for the action
+      return Promise.resolve(failure("INVALID_ACTION")); // No recipe found for the action
     }
 
     if (recipe.isAllowToCraft && !recipe.isAllowToCraft(player)) {
@@ -47,7 +48,7 @@ export default function craftingInteraction(
         player._id.toString(),
         `You are not allowed to craft ${recipe.getOutputText()}.`
       );
-      return Promise.resolve(interaction); // Player is not allowed to craft this recipe
+      return Promise.resolve(failure("FORBIDDEN")); // Player is not allowed to craft this recipe
     }
 
     const inventory = player.getCraftingInventory();
@@ -57,7 +58,7 @@ export default function craftingInteraction(
         player._id.toString(),
         `You do not have the required items to craft ${recipe.getOutputText()}.`
       );
-      return Promise.resolve(interaction); // Crafting failed due to insufficient items
+      return Promise.resolve(failure("MISSING_INPUT")); // Crafting failed due to insufficient items
     }
 
     if (!recipe.hasRoomForOutput(inventory)) {
@@ -65,7 +66,7 @@ export default function craftingInteraction(
         player._id.toString(),
         `You do not have enough room in your inventory to craft ${recipe.getOutputText()}.`
       );
-      return Promise.resolve(interaction); // Crafting failed due to insufficient inventory space
+      return Promise.resolve(failure("NO_SPACE")); // Crafting failed due to insufficient inventory space
     }
 
     if (!recipe.craft(inventory)) {
@@ -73,7 +74,7 @@ export default function craftingInteraction(
         player._id.toString(),
         `Failed to craft: ${recipe.getOutputText()}.`
       );
-      return Promise.resolve(interaction); // Crafting failed due to insufficient items
+      return Promise.resolve(failure("MISSING_INPUT")); // Crafting failed due to insufficient items
     }
 
     getIo().sendMsgToPlayer(

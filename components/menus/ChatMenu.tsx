@@ -1,4 +1,4 @@
-import { socket } from "lib/socket";
+import { sendGameCommand } from "lib/socket";
 import { GameState } from "lib/types/types";
 import { FormEvent, useState } from "react";
 
@@ -9,8 +9,9 @@ export default function ChatMenu({ gameState }: { gameState: GameState }) {
 
   function sendMessage(e: FormEvent) {
     e.preventDefault();
-    socket.emit("chat", message);
-    setMessage("");
+    sendGameCommand("chat", message).then(result => {
+      if (result?.success) setMessage(current => current === message ? "" : current);
+    });
   }
 
   return (

@@ -1,5 +1,6 @@
+import { failure } from "lib/types/gameCommand";
 import { PlayerInstance } from "lib/types/entities/player";
-import { EntityInstance, Interaction } from "lib/types/entity";
+import { EntityInstance, Interaction, InteractionResult } from "lib/types/entity";
 import reforges, { ReforgeId, reforgeTablesByType } from "../Reforges";
 import items from "lib/gamedata/items";
 import { EquipmentSlot } from "lib/types/itemenums";
@@ -16,7 +17,7 @@ export default function reforgeInteraction(
   interaction: Interaction | undefined,
   action: any,
   title: string
-): Interaction | undefined {
+): InteractionResult {
   if (interaction === undefined) {
     // Initialize interaction if not provided
     return {
@@ -31,7 +32,7 @@ export default function reforgeInteraction(
   const inventory = player.getCraftingInventory();
 
   if (!Number.isSafeInteger(action) || action < 0 || action >= player.equipment.items.length) {
-    return interaction;
+    return failure("INVALID_ACTION");
   }
   else {
     if (inventory.getCountById("money") < REFORGE_COST) {
@@ -39,7 +40,7 @@ export default function reforgeInteraction(
         player._id.toString(),
         `Can't afford to reforge, at least ${REFORGE_COST} ${items["money"].getName} are needed!`
       );
-      return interaction;
+      return failure("MISSING_INPUT");
     }
 
     const equipmentType: EquipmentSlot = (

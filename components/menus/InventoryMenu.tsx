@@ -7,7 +7,7 @@ import {
   equipmentSlotToMaxEquipped,
   ItemInstance,
 } from "lib/types/item";
-import { socket } from "lib/socket";
+import { sendGameCommand } from "lib/socket";
 import { getFromOptionalFunc, isInTown } from "../../lib/utils";
 import { useState } from "react";
 import { EJSON } from "bson";
@@ -47,11 +47,11 @@ function ItemEntry({
       return;
     }
 
-    socket.emit("dropItem", EJSON.stringify({ ...item, amount }));
+    sendGameCommand("dropItem", EJSON.stringify({ ...item, amount }));
   }
 
   function equip(item: ItemInstance) {
-    socket.emit("equip", item);
+    sendGameCommand("equip", item);
   }
 
   return (
@@ -141,7 +141,7 @@ function InventoryTable({
 
 export default function InventoryMenu({ self }: { self: PlayerInstance }) {
   function unequip(item: ItemInstance) {
-    socket.emit("unequip", item);
+    sendGameCommand("unequip", item);
   }
 
   return (

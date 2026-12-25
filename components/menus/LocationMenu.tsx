@@ -1,4 +1,4 @@
-import { socket } from "lib/socket";
+import { sendGameCommand } from "lib/socket";
 import { GameState } from "lib/types/types";
 import { MapWithControls } from "./MapMenu";
 
@@ -13,7 +13,7 @@ export default function LocationMenu({ gameState }: { gameState: GameState }) {
             {gameState.location.exits.map((exit) => (
               <button
                 key={exit.id}
-                onClick={() => socket.emit("move", exit.id)}
+                onClick={() => sendGameCommand("move", exit.id)}
               >
                 {exit.name}
               </button>

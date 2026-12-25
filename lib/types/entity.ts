@@ -1,3 +1,4 @@
+import type { GameCommandFailure } from "./gameCommand";
 import { gameRandom } from "lib/gameRandom";
 import entities, { EntityId } from "lib/gamedata/entities";
 import { ObjectId } from "bson";
@@ -28,7 +29,7 @@ export type EntityDefinition = {
     player: PlayerInstance,
     interaction: Interaction | undefined,
     action: any
-  ) => Promise<Interaction | undefined>;
+  ) => Promise<InteractionResult>;
   canInteract?: (entity: EntityInstance, player: PlayerInstance) => boolean;
 };
 
@@ -126,6 +127,10 @@ export class EntityInstance {
     this.move(randomExit);
   }
 }
+
+// An interaction can open/update a menu, finish successfully without one,
+// or reject the action while leaving the current menu in place.
+export type InteractionResult = Interaction | undefined | GameCommandFailure;
 
 export type Interaction = {
   entityId: ObjectId;

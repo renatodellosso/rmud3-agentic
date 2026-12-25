@@ -1,3 +1,4 @@
+import { failure } from "lib/types/gameCommand";
 import { gameDate } from "lib/gameTimers";
 import { WeightedTable } from "lib/types/WeightedTable";
 import { LootTable } from "lib/types/LootTable";
@@ -5785,6 +5786,8 @@ const entities: Record<EntityId, EntityDefinition> = {
   mystic: {
     name: "Mystic",
     interact: async (entity, player, interaction, action) => {
+      if (interaction && player.abilityScoreIncreases <= 0 &&
+          action !== "reset" && action !== "leave") return failure("INVALID_ACTION");
       if (
         player.abilityScoreIncreases <= 0 &&
         (!interaction || (action !== "reset" && action !== "leave"))
@@ -5970,7 +5973,7 @@ const entities: Record<EntityId, EntityDefinition> = {
             player._id.toString(),
             "You don't have enough money to rent a room."
           );
-          return interaction;
+          return failure("MISSING_INPUT");
         }
 
         player.inventory.removeById("money", 5);
@@ -6068,7 +6071,7 @@ const entities: Record<EntityId, EntityDefinition> = {
             player._id.toString(),
             "Your vault is already at the maximum level."
           );
-          return undefined;
+          return failure("INVALID_ACTION");
         } else {
           io.sendMsgToPlayer(
             player._id.toString(),
@@ -6127,7 +6130,7 @@ const entities: Record<EntityId, EntityDefinition> = {
               items["money"].getName
             }.`
           );
-          return interaction;
+          return failure("MISSING_INPUT");
         }
 
         inventory.removeById("money", nextVaultLevelStats.price);
@@ -6279,13 +6282,14 @@ const entities: Record<EntityId, EntityDefinition> = {
       }
 
       const guild = await Guild.fromId(player.guildId!);
-      if (!guild) return;
+      if (!guild) return failure("NOT_FOUND");
 
       if (action === "getStone") {
-        player.inventory.add(
+        const added = player.inventory.add(
           new ItemInstance("guildStone", 1, undefined, guild._id, guild.name)
         );
 
+        if (!added) return failure("NO_SPACE");
         getIo().sendMsgToPlayer(
           player._id.toString(),
           `You receive a guild stone. Give the stone to another player to invite them to your guild.`
@@ -6311,7 +6315,7 @@ const entities: Record<EntityId, EntityDefinition> = {
         );
 
         savePlayer(player);
-        Guild.upsert(guild);
+        await Guild.upsert(guild);
 
         return undefined;
       }
@@ -6338,12 +6342,12 @@ const entities: Record<EntityId, EntityDefinition> = {
           player._id.toString(),
           "You are not in a guild."
         );
-        return undefined;
+        return failure("FORBIDDEN");
       }
 
       guild.storage.maxWeight = guild.getPerks().guildStorageCapacity;
 
-      const int = inventoryInteraction(
+      const result = inventoryInteraction(
         entity,
         player,
         interaction,
@@ -6352,9 +6356,9 @@ const entities: Record<EntityId, EntityDefinition> = {
         "Guild Storage"
       );
 
-      Guild.upsert(guild);
-
-      return int;
+      if (result && "success" in result) return result;
+      await Guild.upsert(guild);
+      return result;
     },
   },
   questBoard: {
@@ -6367,7 +6371,7 @@ const entities: Record<EntityId, EntityDefinition> = {
           player._id.toString(),
           "There are no quests available at the moment."
         );
-        return undefined;
+        return failure("NOT_FOUND");
       }
 
       let msg = "Available Quests:\n";
@@ -6386,12 +6390,12 @@ const entities: Record<EntityId, EntityDefinition> = {
   lockedCoffin: {
     name: "Locked Sarcophagus",
     interact: async (entity, player, interaction, action) => {
-      if (player.inventory.getById("skeletonKey")?.amount === 0) {
+      if (player.inventory.getCountById("skeletonKey") < 1) {
         getIo().sendMsgToPlayer(
           player._id.toString(),
           "This sarcophagus is locked, but you have no key."
         );
-        return undefined;
+        return failure("MISSING_INPUT");
       }
 
       if (!interaction) {

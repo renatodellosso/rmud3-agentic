@@ -1,5 +1,5 @@
 import { PlayerInstance } from "lib/types/entities/player";
-import { EntityInstance, Interaction } from "lib/types/entity";
+import { EntityInstance, Interaction, InteractionResult } from "lib/types/entity";
 import items, { ItemId } from "../items";
 import craftingInteraction from "./craftingInteraction";
 import Recipe, { RecipeGroup } from "lib/types/Recipe";
@@ -111,7 +111,7 @@ export default function shopInteraction(
   player: PlayerInstance,
   interaction: Interaction | undefined,
   action: any
-): Promise<Interaction | undefined> {
+): Promise<InteractionResult> {
   const discount = getDiscount(player);
 
   const func = craftingInteraction(

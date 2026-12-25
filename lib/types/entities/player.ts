@@ -331,7 +331,7 @@ export class PlayerInstance extends CreatureInstance {
       source
     );
 
-    if (!wasAbilitySuccessful) return;
+    if (!wasAbilitySuccessful) return false;
 
     const location = getLocations()[this.location];
 
@@ -367,6 +367,7 @@ export class PlayerInstance extends CreatureInstance {
     }
 
     getIo().updateGameStateForRoom(location.id);
+    return true;
   }
 
   getGuild(): Promise<Guild | undefined> {

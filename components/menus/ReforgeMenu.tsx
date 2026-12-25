@@ -1,4 +1,4 @@
-import { socket } from "lib/socket";
+import { sendGameCommand } from "lib/socket";
 import { PlayerInstance } from "lib/types/entities/player";
 import { Interaction } from "lib/types/entity";
 import items from "lib/gamedata/items";
@@ -23,7 +23,7 @@ export default function ReforgeMenu({
         <button
           onClick={() => {
             // Close the container interaction
-            socket.emit("interact", interaction.entityId.toString(), "exit");
+            sendGameCommand("interact", interaction.entityId.toString(), "exit");
           }}
           className="px-1"
         >
@@ -56,7 +56,7 @@ export default function ReforgeMenu({
                 <td>
                   <button
                     onClick={() => {
-                      socket.emit(
+                      sendGameCommand(
                         "interact",
                         interaction.entityId.toString(),
                         index

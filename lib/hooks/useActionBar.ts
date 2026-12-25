@@ -1,4 +1,4 @@
-import { socket } from "lib/socket";
+import { sendGameCommand } from "lib/socket";
 import { GameState } from "lib/types/types";
 import { useEffect, useState } from "react";
 
@@ -33,7 +33,7 @@ export default function useActionBar(gameState: GameState) {
         logOnlyInteraction.actions!.map((action) => ({
           text: action.text,
           action: () =>
-            socket.emit(
+            sendGameCommand(
               "interact",
               logOnlyInteraction.entityId.toString(),
               action.id
@@ -75,7 +75,7 @@ export default function useActionBar(gameState: GameState) {
           newActions.push({
             text: `Go to ${exit.name}`,
             action: () => {
-              socket.emit("move", exit.id);
+              sendGameCommand("move", exit.id);
 
               // Reset action state after moving
               setActionState(ActionState.Base);
@@ -97,7 +97,7 @@ export default function useActionBar(gameState: GameState) {
             newActions.push({
               text: entity.name,
               action: () => {
-                socket.emit("startInteraction", entity._id.toString());
+                sendGameCommand("startInteraction", entity._id.toString());
                 setActionState(ActionState.Base); // Reset action state so they will be at the base when interaction is over
               },
             });

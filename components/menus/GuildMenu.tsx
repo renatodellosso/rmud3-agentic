@@ -1,5 +1,5 @@
 import { ObjectId } from "bson";
-import { socket } from "lib/socket";
+import { sendGameCommand } from "lib/socket";
 import { PlayerInstance } from "lib/types/entities/player";
 import { ClientGuild, GuildMember, xpForNextGuildLevel } from "lib/types/Guild";
 
@@ -22,7 +22,7 @@ function MemberEntry({
     )
       return;
 
-    socket.emit("kickGuildMember", guildId.toString(), member._id.toString());
+    sendGameCommand("kickGuildMember", guildId.toString(), member._id.toString());
   }
 
   return (

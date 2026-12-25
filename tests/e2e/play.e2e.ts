@@ -30,8 +30,13 @@ test("two players chat, move between rooms and reload the current session", asyn
     await browserPlayer(alice, game.url, "Alice");
     await browserPlayer(bob, game.url, "Bob");
     const chat = alice.getByPlaceholder("Type your message...");
+    await chat.fill("   ");
+    await chat.press("Enter");
+    await expect(alice.getByText(/Enter a message of 1 to 400 characters/).first()).toBeVisible();
+    await expect(chat).toHaveValue("   ");
     await chat.fill("Browser greeting");
     await chat.press("Enter");
+    await expect(chat).toHaveValue("");
     await expect(bob.getByText("Browser greeting", { exact: false })).toHaveCount(1);
     await alice.keyboard.press("ArrowRight");
     await expect(alice.getByText(/you are in the center/i).first()).toBeVisible();

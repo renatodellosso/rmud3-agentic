@@ -6,7 +6,7 @@ import Ability, {
 import { GameState, Targetable } from "lib/types/types";
 import { CSSProperties, use, useEffect, useRef, useState } from "react";
 import { getFromOptionalFunc, getTargetId } from "../../lib/utils";
-import { socket } from "lib/socket";
+import { sendGameCommand } from "lib/socket";
 import { isTargetACreature } from "lib/gamedata/CanTarget";
 import AbilityTooltip from "../AbilityTooltip";
 import { Location } from "lib/types/Location";
@@ -139,7 +139,7 @@ export default function CombatMenu({ gameState }: { gameState: GameState }) {
         .join(", ")}`
     );
 
-    socket.emit(
+    sendGameCommand(
       "activateAbility",
       ability.name,
       getAbilitySourceName(source),
@@ -185,7 +185,7 @@ export default function CombatMenu({ gameState }: { gameState: GameState }) {
   }, []);
 
   function quickLoot() {
-    socket.emit("quickLoot");
+    sendGameCommand("quickLoot");
   }
 
   const abilities = gameState.self.getAbilities();

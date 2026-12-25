@@ -1,4 +1,5 @@
-import { EntityInstance, Interaction } from "lib/types/entity";
+import { failure } from "lib/types/gameCommand";
+import { EntityInstance, Interaction, InteractionResult } from "lib/types/entity";
 import Inventory from "lib/types/Inventory";
 import { ItemInstance } from "lib/types/item";
 import { PlayerInstance } from "lib/types/entities/player";
@@ -12,7 +13,7 @@ export default function inventoryInteraction(
   action: any,
   inventory: Inventory,
   title: string
-): Interaction | undefined {
+): InteractionResult {
   if (interaction === undefined) {
     // Initialize interaction if not provided
     return {
@@ -25,50 +26,33 @@ export default function inventoryInteraction(
 
   if (action === "exit") return undefined;
 
+  if (typeof action !== "string") return failure("INVALID_ACTION");
+  let parsedAction: { item: ItemInstance; insert: boolean };
   try {
-    let parsedAction = EJSON.parse(action) as {
-      item: ItemInstance;
-      insert: boolean;
-    };
-
-    const item: ItemInstance = parsedAction.item;
-    if (typeof parsedAction.insert !== "boolean" || !Number.isSafeInteger(item?.amount) || item.amount <= 0) {
-      return interaction;
-    }
-    const foundItem = EJSON.parse(
-      EJSON.stringify(
-        parsedAction.insert ? player.inventory.get(item) : inventory.get(item)
-      )
-    );
-
-    if (!foundItem) {
-      return interaction;
-    }
-
-    foundItem.amount = Math.min(foundItem.amount, item.amount);
-
-    if (!parsedAction.insert) {
-      foundItem.amount = player.inventory.add(foundItem);
-      inventory.remove(foundItem);
-    } else {
-      foundItem.amount = inventory.add(foundItem);
-      player.inventory.remove(foundItem);
-    }
-
-    console.log(
-      `Inventory interaction: ${parsedAction.insert ? "Added" : "Removed"}:`,
-      foundItem
-    );
-
-    savePlayer(player);
-
-    return {
-      ...interaction,
-      inventory,
-    };
-  } catch (error) {
-    console.error("Error processing inventory interaction:", error);
-
-    return interaction;
+    parsedAction = EJSON.parse(action);
+  } catch {
+    return failure("INVALID_ARGUMENT");
   }
+  if (!parsedAction) return failure("INVALID_ARGUMENT");
+
+  const item: ItemInstance = parsedAction.item;
+  if (typeof parsedAction.insert !== "boolean" || !Number.isSafeInteger(item?.amount) || item.amount <= 0) {
+    return failure("INVALID_ARGUMENT");
+  }
+  const source = parsedAction.insert ? player.inventory : inventory;
+  const destination = parsedAction.insert ? inventory : player.inventory;
+  const stored = source.get(item);
+  if (!stored) return failure("ITEM_NOT_FOUND");
+
+  const transfer = EJSON.parse(EJSON.stringify(stored)) as ItemInstance;
+  transfer.amount = Math.min(stored.amount, item.amount);
+  transfer.amount = destination.add(transfer);
+  if (!transfer.amount) return failure("NO_SPACE");
+  source.remove(transfer);
+  savePlayer(player);
+
+  return {
+    ...interaction,
+    inventory,
+  };
 }

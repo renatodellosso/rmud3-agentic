@@ -95,8 +95,8 @@ test("eight concurrent players receive each message once and persist distinct sa
     const expected: string[] = [];
     for (let round = 0; round < 5; round++) {
       const message = "burst-" + round;
-      sockets.forEach(socket => socket.emit("chat", message));
-      await Promise.all(sockets.map(socket => socket.emitWithAck("ping")));
+      const results = await Promise.all(sockets.map(socket => socket.emitWithAck("chat", message)));
+      for (const result of results) assert.deepEqual(result, { success: true });
       expected.push(...names.map(name => name + ": " + message));
       expected.sort();
       await expect.poll(() => received.map(lines => [...lines].sort())).toEqual(sockets.map(() => expected));

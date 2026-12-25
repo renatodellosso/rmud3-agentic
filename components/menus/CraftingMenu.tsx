@@ -1,6 +1,6 @@
 import { Interaction } from "lib/types/entity";
 import Inventory from "../../lib/types/Inventory";
-import { socket } from "lib/socket";
+import { sendGameCommand } from "lib/socket";
 import { ItemId } from "lib/gamedata/items";
 import ItemTooltip from "../ItemTooltip";
 import { ItemInstance } from "../../lib/types/item";
@@ -39,7 +39,7 @@ export default function CraftingMenu({
         };
 
   function craft(index: number) {
-    socket.emit("interact", interaction.entityId.toString(), index);
+    sendGameCommand("interact", interaction.entityId.toString(), index);
   }
 
   const sortedRecipes = interaction
@@ -60,7 +60,7 @@ export default function CraftingMenu({
   }
 
   function pinRecipe(originalIndex: number) {
-    socket.emit("pinRecipe", interaction.entityId.toString(), originalIndex);
+    sendGameCommand("pinRecipe", interaction.entityId.toString(), originalIndex);
   }
 
   return (
@@ -70,7 +70,7 @@ export default function CraftingMenu({
         <button
           onClick={() => {
             // Close the crafting interaction
-            socket.emit("interact", interaction.entityId.toString(), "exit");
+            sendGameCommand("interact", interaction.entityId.toString(), "exit");
           }}
           className="px-1"
         >

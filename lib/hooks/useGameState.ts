@@ -1,4 +1,4 @@
-import { socket } from "lib/socket";
+import { socket, sendGameCommand, onGameCommandError } from "lib/socket";
 import { GameState, SerializedEJSON } from "lib/types/types";
 import { useEffect, useState } from "react";
 import { EJSON } from "bson";
@@ -34,7 +34,7 @@ export default function useGameState(): GameState | undefined {
       setGameState(parsedGameState);
     });
 
-    socket.on("addMessage", (message: string) => {
+    function addMessage(message: string) {
       console.log("Received new message:", message);
 
       // Append the new message to the existing messages
@@ -48,11 +48,14 @@ export default function useGameState(): GameState | undefined {
           messages: [...prevState!.messages, message],
         };
       });
-    });
+    }
+    socket.on("addMessage", addMessage);
+    const unsubscribe = onGameCommandError(addMessage);
 
     return () => {
+      unsubscribe();
       socket.off("setGameState");
-      socket.off("addMessage");
+      socket.off("addMessage", addMessage);
       socket.offAny();
     };
   });
@@ -70,7 +73,7 @@ export default function useGameState(): GameState | undefined {
           return;
         }
 
-        socket.emit("requestGameState");
+        sendGameCommand("requestGameState");
       }
     );
   }, [socket]);

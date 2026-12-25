@@ -19,7 +19,7 @@ import PrimaryActionBar from "@/components/menus/PrimaryActionBar";
 import HeaderBar from "@/components/HeaderBar";
 import Menu from "lib/types/Menu";
 import ChatMenu from "@/components/menus/ChatMenu";
-import { socket } from "lib/socket";
+import { sendGameCommand } from "lib/socket";
 import { ExitData } from "lib/types/types";
 import useKeybind from "lib/hooks/useKeybind";
 
@@ -118,7 +118,7 @@ export default function Play() {
       }
 
       if (exit) {
-        socket.emit("move", exit.id);
+        sendGameCommand("move", exit.id);
       }
     }
 
