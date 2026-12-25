@@ -11,6 +11,7 @@ export function scheduleGameTimeout(callback: () => void, delay: number) {
     callback();
   }, delay);
   timers.add(timer);
+  return timer;
 }
 
 export function clearGameTimeouts() {

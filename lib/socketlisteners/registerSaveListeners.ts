@@ -1,15 +1,9 @@
+import getSessionManager from "lib/SessionManager";
 import { AsyncResource } from "node:async_hooks";
 import { scheduleGameTimeout } from "lib/gameTimers";
 import getLocations from "lib/locations";
 import getPlayerManager, { spawnPlayer } from "lib/PlayerManager";
-import {
-  ClientToServerEvents,
-  ServerToClientEvents,
-  InterServerEvents,
-  SocketData,
-} from "lib/types/socketiotypes";
-import { GameState, PlayerSave } from "lib/types/types";
-import { Socket } from "socket.io";
+import { PlayerSave } from "lib/types/types";
 import { EJSON, ObjectId } from "bson";
 import getCollectionManager from "lib/getCollectionManager";
 import { getWorldDb } from "lib/getMongoClient";
@@ -19,25 +13,39 @@ import {
   PlayerInstance,
   PlayerProgress,
 } from "lib/types/entities/player";
-import { setSocket } from "lib/getSocketsByPlayerInstanceIds";
+import getSocketsByPlayerInstanceIds, { getSocket, setSocket } from "lib/getSocketsByPlayerInstanceIds";
 import { TypedSocket } from "lib/types/socketioserverutils";
 import { savePlayer } from "lib/utils";
 import LocationMap from "lib/types/LocationMap";
 import { getIo } from "lib/ClientFriendlyIo";
 
-function startPlaySession(
+export function startPlaySession(
   socket: TypedSocket,
   instance: PlayerInstance,
   progress: PlayerProgress
 ) {
-  socket.data.session!.playerInstanceId = instance._id;
-  socket.data.session!.playerProgressId = progress._id;
-  socket.data.session!.map = new LocationMap();
+  const session = socket.data.session;
+  if (!socket.connected || !session || getSessionManager().getSession(session._id) !== session) return false;
+  if (session.playerInstanceId && !session.playerInstanceId.equals(instance._id)) return false;
+  const previous = getSocket(instance._id);
+  if (previous && previous !== socket) {
+    previous.disconnect(true);
+    if (previous.data.session && previous.data.session !== socket.data.session) {
+      getSessionManager().deleteSession(previous.data.session._id);
+    }
+  }
+  if (!session.playerInstanceId) {
+    session.playerInstanceId = instance._id;
+    session.playerProgressId = progress._id;
+    session.map = new LocationMap();
+  }
 
   setSocket(instance._id, socket);
 
   const playerManager = getPlayerManager();
+  playerManager.isOnline.set(instance._id.toString(), true);
   spawnPlayer(playerManager, instance, progress);
+  return true;
 }
 
 export default function registerSaveListeners(socket: TypedSocket) {
@@ -58,7 +66,7 @@ export default function registerSaveListeners(socket: TypedSocket) {
       });
 
     if (!accounts || accounts.length === 0) {
-      console.error("No account found for session:", socket.data.session._id);
+      console.error("No account found for session");
       callback(EJSON.stringify([]), "", false, "");
       return;
     }
@@ -152,8 +160,7 @@ export default function registerSaveListeners(socket: TypedSocket) {
       return;
     }
 
-    account.primarySaveId = instance._id;
-    await accountsCollection.upsert(account);
+    await collectionManager.updateSaveLinks(account, { primary: instance._id });
   });
 
   socket.on("createNewSave", async (saveName, difficulty, ready) => {
@@ -174,7 +181,7 @@ export default function registerSaveListeners(socket: TypedSocket) {
     });
 
     if (!accounts || accounts.length === 0) {
-      console.error("No account found for session:", socket.data.session._id);
+      console.error("No account found for session");
       return;
     }
 
@@ -194,12 +201,9 @@ export default function registerSaveListeners(socket: TypedSocket) {
 
     await Promise.all([instancesCollection.upsert(instance), progressesCollection.upsert(progress)]);
 
-    account.playerProgresses.push(progress._id);
+    await collectionManager.updateSaveLinks(account, { add: progress._id });
 
-    await accountsCollection.upsert(account);
-
-    startPlaySession(socket, instance, progress);
-    if (typeof ready === "function") ready();
+    if (startPlaySession(socket, instance, progress) && typeof ready === "function") ready();
   });
 
   socket.on("selectSave", async (strProgressId: string, ready) => {
@@ -219,7 +223,7 @@ export default function registerSaveListeners(socket: TypedSocket) {
     )[0];
 
     if (!account) {
-      console.error("No account found for session:", socket.data.session?._id);
+      console.error("No account found for session");
       return;
     }
 
@@ -261,8 +265,7 @@ export default function registerSaveListeners(socket: TypedSocket) {
       return;
     }
 
-    startPlaySession(socket, instance, progress);
-    if (typeof ready === "function") ready();
+    if (startPlaySession(socket, instance, progress) && typeof ready === "function") ready();
   });
 
   socket.on("deleteSave", async (strProgressId: string) => {
@@ -282,7 +285,7 @@ export default function registerSaveListeners(socket: TypedSocket) {
     )[0];
 
     if (!account) {
-      console.error("No account found for session:", socket.data.session?._id);
+      console.error("No account found for session");
       return;
     }
 
@@ -310,10 +313,7 @@ export default function registerSaveListeners(socket: TypedSocket) {
 
     await progressesCollection.delete(progressId);
 
-    account.playerProgresses = account.playerProgresses.filter(
-      (p) => !p.equals(progressId)
-    );
-    await accountsCollection.upsert(account);
+    await collectionManager.updateSaveLinks(account, { remove: progressId });
 
     // Find instance
     const instancesCollection = collectionManager.getCollection(
@@ -337,17 +337,6 @@ export default function registerSaveListeners(socket: TypedSocket) {
     await instancesCollection.delete(instance._id);
   });
 
-  socket.onAny(AsyncResource.bind(() => {
-    const session = socket.data.session;
-    if (!session || !session.playerInstanceId) {
-      return;
-    }
-
-    const playerManager = getPlayerManager();
-
-    playerManager.isOnline.set(session.playerInstanceId.toString(), true);
-  }));
-
   socket.on("disconnect", AsyncResource.bind(() => {
     if (!socket.data.session || !socket.data.session.playerInstanceId) {
       return;
@@ -358,19 +347,20 @@ export default function registerSaveListeners(socket: TypedSocket) {
       socket.data.session.playerInstanceId!
     );
 
-    if (!player) return;
+    if (!player || getSocket(player.instance._id) !== socket) return;
     playerManager.isOnline.set(player.instance._id.toString(), false);
 
     console.log(`Player ${player?.instance.name} disconnected. Saving...`);
     savePlayer(player!.instance);
 
-    scheduleDisconnectedPlayerRemoval(player.instance);
+    scheduleDisconnectedPlayerRemoval(player.instance, socket);
   }));
 }
 
-export function scheduleDisconnectedPlayerRemoval(instance: PlayerInstance) {
+export function scheduleDisconnectedPlayerRemoval(instance: PlayerInstance, owner?: TypedSocket) {
   const playerManager = getPlayerManager();
   scheduleGameTimeout(() => {
+    if (owner && getSocket(instance._id) !== owner) return;
     if (playerManager.isOnline.get(instance._id.toString())) return;
     console.log(
       `Player ${
@@ -383,5 +373,6 @@ export function scheduleDisconnectedPlayerRemoval(instance: PlayerInstance) {
       `${instance.name} has disconnected.`
     );
     getLocations()[instance.location].exit(instance);
+    getSocketsByPlayerInstanceIds()?.delete(instance._id.toString());
   }, 15000);
 }

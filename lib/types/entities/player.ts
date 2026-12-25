@@ -1,3 +1,4 @@
+import { trackUpdate } from "lib/worldState";
 import { scheduleGameTimeout, gameDate } from "lib/gameTimers";
 import { ObjectId } from "bson";
 import { CreatureInstance } from "../entities/creature";
@@ -79,7 +80,8 @@ export class PlayerInstance extends CreatureInstance {
     getIo().updateGameState(this._id.toString());
 
     // Store guild level to avoid messing with async/await
-    this.getGuild().then((guild) => (this.guildLevel = guild?.level || 0));
+    if (this.guildId) trackUpdate(this.getGuild().then((guild) => (this.guildLevel = guild?.level || 0)));
+    else this.guildLevel = 0;
   }
 
   getMaxHealth(): number {
@@ -236,7 +238,7 @@ export class PlayerInstance extends CreatureInstance {
     io.updateGameState(this._id.toString());
     savePlayer(this);
 
-    this.getGuild().then((guild) => guild?.addXp(amount));
+    if (this.guildId) trackUpdate(this.getGuild().then((guild) => guild?.addXp(amount)));
   }
 
   levelUp() {

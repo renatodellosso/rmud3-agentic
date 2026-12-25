@@ -1,3 +1,4 @@
+import { trackUpdate } from "lib/worldState";
 import { Server, Socket } from "socket.io";
 import {
   ClientToServerEvents,
@@ -148,7 +149,11 @@ export function getPlayer(socket: TypedSocket) {
   return player;
 }
 
-export async function updateGameState(socket: TypedSocket) {
+export function updateGameState(socket: TypedSocket) {
+  return trackUpdate(sendGameState(socket));
+}
+
+async function sendGameState(socket: TypedSocket) {
   const gameState = await getGameState(socket);
 
   socket.emit("setGameState", EJSON.stringify(gameState));
@@ -156,7 +161,11 @@ export async function updateGameState(socket: TypedSocket) {
   return Promise.resolve();
 }
 
-export async function updateGameStateForRoom(roomId: string) {
+export function updateGameStateForRoom(roomId: string) {
+  return trackUpdate(sendRoomState(roomId));
+}
+
+async function sendRoomState(roomId: string) {
   const io = getRawIoSingleton();
   if (!io) return Promise.resolve();
 
@@ -302,7 +311,7 @@ export class Io implements ClientFriendlyIo {
     const io = getRawIoSingleton();
 
     for (const socket of Array.from(io!.sockets.sockets.values())) {
-      if (socket.data.session) socket.data.session.messages.push(msg);
+      if (socket.data.session) addMsgToSession(socket.data.session, msg);
     }
 
     io!.emit("addMessage", msg);
@@ -461,8 +470,10 @@ export class Io implements ClientFriendlyIo {
     const io = getRawIoSingleton();
 
     for (const socket of Array.from(io!.sockets.sockets.values())) {
-      if (socket.data.session)
-        socket.data.session.chatMessages.push({ user: playerName, message });
+      const chat = socket.data.session?.chatMessages;
+      if (!chat) continue;
+      chat.push({ user: playerName, message });
+      if (chat.length > 100) chat.shift();
     }
 
     this.sendMsgToAll(`${playerName}: ${message}`);

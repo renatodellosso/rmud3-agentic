@@ -53,6 +53,7 @@ export class DirectInventory implements Inventory {
   }
 
   add(item: ItemInstance, ignoreWeight = false): number {
+    if (!Number.isSafeInteger(item.amount) || item.amount <= 0) return 0;
     const existingItem = this.items.find((i) => areItemInstancesEqual(i, item));
 
     const maxWeight = this.getMaxWeight();
@@ -71,7 +72,7 @@ export class DirectInventory implements Inventory {
             item.amount
           );
 
-    if (amountToAdd === 0) return amountToAdd;
+    if (amountToAdd <= 0) return 0;
 
     if (existingItem) {
       existingItem.amount += amountToAdd;
@@ -99,6 +100,7 @@ export class DirectInventory implements Inventory {
   }
 
   remove(item: ItemInstance) {
+    if (!Number.isSafeInteger(item.amount) || item.amount <= 0) return 0;
     const existingItem = this.items.find((i) =>
       areItemInstancesEqual(i, item, true)
     );
@@ -118,19 +120,17 @@ export class DirectInventory implements Inventory {
   }
 
   removeById(itemId: ItemId, amount: number): number {
-    const existingItem = this.items.find((i) => i.definitionId === itemId);
-    if (!existingItem) return 0;
-
-    if (existingItem.amount > amount) {
-      existingItem.amount -= amount;
-      if (existingItem.amount === 0) {
-        this.items = this.items.filter((i) => i !== existingItem);
-      }
-      return amount;
-    } else {
-      this.items = this.items.filter((i) => i !== existingItem);
-      return existingItem.amount;
+    if (!Number.isSafeInteger(amount) || amount <= 0) return 0;
+    let remaining = amount;
+    for (const stack of this.items) {
+      if (stack.definitionId !== itemId) continue;
+      const taken = Math.min(stack.amount, remaining);
+      stack.amount -= taken;
+      remaining -= taken;
+      if (remaining === 0) break;
     }
+    if (remaining !== amount) this.items = this.items.filter(stack => stack.amount > 0);
+    return amount - remaining;
   }
 
   getMaxWeight() {
@@ -175,6 +175,7 @@ export class MultipleInventory implements Inventory {
   constructor(private inventories: Inventory[]) {}
 
   add(item: ItemInstance, ignoreWeight?: boolean): number {
+    if (!Number.isSafeInteger(item.amount) || item.amount <= 0) return 0;
     let totalAdded = 0;
     let remainingAmount = item.amount;
 
@@ -202,6 +203,7 @@ export class MultipleInventory implements Inventory {
   }
 
   remove(item: ItemInstance): number {
+    if (!Number.isSafeInteger(item.amount) || item.amount <= 0) return 0;
     let totalRemoved = 0;
     for (const inventory of this.inventories) {
       const removed = inventory.remove(item);

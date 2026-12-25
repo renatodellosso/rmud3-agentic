@@ -1,3 +1,4 @@
+import { getIo } from "lib/ClientFriendlyIo";
 import { PlayerInstance, PlayerProgress } from "./types/entities/player";
 import { ObjectId } from "bson";
 import { getSingleton, isInTown, restoreFieldsAndMethods } from "./utils";
@@ -132,7 +133,12 @@ export function spawnPlayer(
   const existingInstance = playerManager.getPlayerByInstanceId(instance._id);
 
   if (existingInstance) {
-    console.warn(`Player instance with ID ${instance._id} already exists.`);
+    const cached = existingInstance.instance;
+    // Offline players can outlive a regenerated dungeon.
+    if (!getLocations()[cached.location]) cached.location = "dungeon-entrance";
+    const room = getLocations()[cached.location];
+    if (cached.health > 0 && !room.entities.has(cached)) room.enter(cached);
+    else getIo().joinRoom(cached.location, cached._id.toString());
     return;
   }
 

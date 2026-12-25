@@ -7,7 +7,7 @@ import {
   signIn,
   verifyPassword,
 } from "lib/auth";
-import { CollectionManager } from "lib/getCollectionManager";
+import { CachedCollection, CollectionManager } from "lib/getCollectionManager";
 import { SessionManager } from "lib/SessionManager";
 import Account from "lib/types/Account";
 import CollectionId from "lib/types/CollectionId";
@@ -74,7 +74,7 @@ describe(signIn.name, () => {
       VALID_PASSWORD
     );
 
-    expect(sessionId).toBeInstanceOf(ObjectId);
+    expect(sessionId).toMatch(/^[a-f0-9]{64}$/);
   });
 
   test("returns null for invalid credentials", async () => {
@@ -312,4 +312,21 @@ describe(createAccount.name, () => {
     expect(accounts).toHaveLength(1);
     expect(accounts[0]).toEqual(created);
   });
+});
+
+test("a warm account entry cannot hide another database match", async () => {
+  const first = { _id: new ObjectId(), username: "Alice" };
+  const second = { _id: new ObjectId(), username: "Bob" };
+  const collection = {
+    findOne: async () => first,
+    find: () => ({ toArray: async () => [first, second] }),
+  };
+  const db = { collection: () => collection } as unknown as import("mongodb").Db;
+  const accounts = new CachedCollection<typeof first>(db, CollectionId.Accounts);
+  try {
+    expect(await accounts.get(first._id)).toEqual(first);
+    expect(await accounts.findWithOneFilter({})).toEqual([first, second]);
+  } finally {
+    accounts.close();
+  }
 });

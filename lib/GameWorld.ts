@@ -7,7 +7,7 @@ import { closeMongoClient } from "./getMongoClient";
 import { generateDailyQuests } from "./questutils";
 import { setupLocations } from "./startup";
 import { drainPlayerSaves, getSingleton } from "./utils";
-import { runInWorld, WorldState } from "./worldState";
+import { drainUpdates, runInWorld, WorldState } from "./worldState";
 
 interface WorldOptions {
   seed?: string;
@@ -56,6 +56,7 @@ export function createGameWorld(options: WorldOptions = {}) {
     state.stopTicks?.();
     clearGameTimeouts();
     try {
+      await drainUpdates();
       await drainPlayerSaves();
     } finally {
       getSingleton<CollectionManager>("collectionManager")?.close();

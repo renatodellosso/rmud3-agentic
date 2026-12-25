@@ -1,7 +1,12 @@
+import { randomBytes } from "node:crypto";
+import { gameNow, scheduleGameTimeout } from "./gameTimers";
+import { getSocket } from "./getSocketsByPlayerInstanceIds";
 import { ObjectId } from "bson";
 import Session from "./types/Session";
 import { getSingleton } from "./utils";
 import LocationMap from "./types/LocationMap";
+
+export const SESSION_LIFETIME_MS = 24 * 60 * 60 * 1000;
 
 export class SessionManager {
   private sessions: Map<string, Session>;
@@ -12,7 +17,8 @@ export class SessionManager {
 
   public createSession(accountId: ObjectId): Session {
     const session: Session = {
-      _id: new ObjectId(),
+      _id: randomBytes(32).toString("hex"),
+      expiresAt: gameNow() + SESSION_LIFETIME_MS,
       accountId,
       playerProgressId: undefined,
       playerInstanceId: undefined,
@@ -22,17 +28,32 @@ export class SessionManager {
       map: new LocationMap()
     };
 
-    this.sessions.set(session._id.toString(), session);
+    this.sessions.set(session._id, session);
+    const token = session._id;
+    const expiry = scheduleGameTimeout(() => this.deleteSession(token), SESSION_LIFETIME_MS);
+    expiry?.unref?.();
     return session;
   }
 
-  public getSession(sessionId: ObjectId | undefined): Session | undefined {
+  public getSession(sessionId: string | undefined): Session | undefined {
     if (!sessionId) return undefined;
-    return this.sessions.get(sessionId.toString());
+    const session = this.sessions.get(sessionId);
+    if (session && session.expiresAt <= gameNow()) {
+      this.deleteSession(sessionId);
+      return undefined;
+    }
+    return session;
   }
 
-  public deleteSession(sessionId: ObjectId): boolean {
-    return this.sessions.delete(sessionId.toString());
+  public deleteSession(sessionId: string): boolean {
+    const session = this.sessions.get(sessionId);
+    if (!session) return false;
+    this.sessions.delete(sessionId);
+    if (session.playerInstanceId) {
+      const socket = getSocket(session.playerInstanceId);
+      if (socket?.data.session === session) socket.disconnect(true);
+    }
+    return true;
   }
 }
 

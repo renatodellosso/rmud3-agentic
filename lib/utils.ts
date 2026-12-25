@@ -196,12 +196,20 @@ export function importOnlyOnServer<T extends object>(filePath: string, obj: T) {
 
 export function savePlayer(player: PlayerInstance) {
   if (typeof window === "undefined") {
-    const { pendingSaves } = currentWorld();
-    const save = import("./PlayerManager").then(({ savePlayerServerOnly }) =>
-      savePlayerServerOnly(player)
-    );
+    const { pendingSaves, lastSave } = currentWorld();
+    const key = player._id.toString();
+    // Finish both writes before the next save of this character starts.
+    const previous = lastSave.get(key) ?? Promise.resolve();
+    const save = previous.catch(() => {}).then(async () => {
+      const { savePlayerServerOnly } = await import("./PlayerManager");
+      await savePlayerServerOnly(player);
+    });
+    lastSave.set(key, save);
     pendingSaves.add(save);
-    save.catch(console.error).finally(() => pendingSaves.delete(save));
+    save.catch(console.error).finally(() => {
+      pendingSaves.delete(save);
+      if (lastSave.get(key) === save) lastSave.delete(key);
+    });
   }
 }
 

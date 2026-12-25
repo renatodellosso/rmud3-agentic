@@ -64,7 +64,8 @@ export class CachedCollection<T extends WithId<Document>> {
       }
     }
 
-    if (cacheFilter) {
+    // A partial cache cannot prove a database query is complete.
+    if (!this.db && cacheFilter) {
       const cachedData = this.cache.keys().map((key) => this.cache.get<T>(key));
       const cachedResults = cachedData.filter((data) =>
         Object.entries(cacheFilter).every(([key, value]) =>
@@ -125,6 +126,14 @@ export class CachedCollection<T extends WithId<Document>> {
     throw new Error("Insert failed");
   }
 
+  updateInMemory(id: ObjectId, update: (data: T) => void) {
+    if (this.db) throw new Error("Use an atomic database update for persistent collections");
+    const data = this.cache.get<T>(id.toString());
+    if (!data) throw new Error("Missing record in memory");
+    update(data);
+    this.cache.set(id.toString(), data);
+  }
+
   async setInCache(key: ObjectId, data: T): Promise<void> {
     this.cache.set(key.toString(), data);
   }
@@ -169,6 +178,35 @@ export class CollectionManager {
         CollectionId.BuyOrders
       ),
     };
+  }
+
+  // Separate sign-ins can edit the same account concurrently. Update just the
+  // affected field so a stale copy cannot replace another sign-in's save list.
+  async updateSaveLinks(account: Account, change:
+    | { add: ObjectId }
+    | { remove: ObjectId }
+    | { primary: ObjectId }
+  ) {
+    const accounts = this.collections[CollectionId.Accounts];
+    if (this.db) {
+      const update = "add" in change
+        ? { $addToSet: { playerProgresses: change.add } }
+        : "remove" in change
+        ? { $pull: { playerProgresses: change.remove } }
+        : { $set: { primarySaveId: change.primary } };
+      const updated = await this.db.collection<Account>(CollectionId.Accounts)
+        .findOneAndUpdate({ _id: account._id }, update, { returnDocument: "after" });
+      if (!updated) throw new Error("Account missing during save update");
+      await accounts.setInCache(account._id, updated);
+      return;
+    }
+
+    accounts.updateInMemory(account._id, current => {
+      if ("add" in change) current.playerProgresses.push(change.add);
+      else if ("remove" in change) {
+        current.playerProgresses = current.playerProgresses.filter(id => !id.equals(change.remove));
+      } else current.primarySaveId = change.primary;
+    });
   }
 
   close() {

@@ -3,7 +3,8 @@ import { Interaction } from "./entity";
 import LocationMap from "./LocationMap";
 
 type Session = {
-  _id: ObjectId;
+  _id: string;
+  expiresAt: number;
   accountId: ObjectId;
   playerProgressId: ObjectId | undefined;
   playerInstanceId: ObjectId | undefined;

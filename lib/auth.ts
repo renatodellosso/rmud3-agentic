@@ -95,7 +95,7 @@ export async function signIn(
   sessionManager: SessionManager,
   email: string,
   password: string
-): Promise<ObjectId | null> {
+): Promise<string | null> {
   const accountCollection = collectionManager.getCollection(
     CollectionId.Accounts
   );

@@ -128,3 +128,11 @@ test("combat target selection and movement replay in action order", () => {
   expect(new Set(actions.map(([target]) => target)).size).toBe(2);
   expect(new Set(actions.map(([, location]) => location)).size).toBe(3);
 });
+
+test("daily quest IDs survive regeneration until the next local day", () => {
+  const ids = (date: Date) => getDailyQuests(date).map(quest => quest.id);
+  const morning = ids(new Date(2026, 11, 24, 1));
+  expect(new Set(morning).size).toBe(morning.length);
+  expect(ids(new Date(2026, 11, 24, 23, 59))).toEqual(morning);
+  for (const id of ids(new Date(2026, 11, 25))) expect(morning).not.toContain(id);
+});

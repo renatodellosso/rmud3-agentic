@@ -11,7 +11,7 @@ import {
 import { Targetable } from "lib/types/types";
 import entities from "lib/gamedata/entities";
 import { getIo } from "lib/ClientFriendlyIo";
-import { getFromOptionalFunc, restoreFieldsAndMethods, savePlayer } from "lib/utils";
+import { areItemInstancesEqual, getFromOptionalFunc, restoreFieldsAndMethods, savePlayer } from "lib/utils";
 import { EJSON, ObjectId } from "bson";
 import { ItemInstance } from "lib/types/item";
 import { ContainerInstance } from "lib/types/entities/container";
@@ -108,7 +108,7 @@ export default function registerGameListeners(socket: TypedSocket) {
 
     const def = entities[entity.definitionId];
 
-    if (!def.interact) {
+    if (!def.interact || (def.canInteract && !def.canInteract(entity, player.instance))) {
       return;
     }
 
@@ -119,7 +119,9 @@ export default function registerGameListeners(socket: TypedSocket) {
       undefined
     );
 
+    if (!socket.connected) return;
     if (interaction &&
+        (!def.canInteract || def.canInteract(entity, player.instance)) &&
         player.instance.location === entity.location &&
         !socket.data.session!.interactions.some((open) => open.entityId.equals(entity._id))) {
       socket.data.session!.interactions.push(interaction);
@@ -150,7 +152,7 @@ export default function registerGameListeners(socket: TypedSocket) {
     }
 
     const def = entities[entity.definitionId];
-    if (!def.interact) {
+    if (!def.interact || (def.canInteract && !def.canInteract(entity, player.instance))) {
       return;
     }
 
@@ -162,7 +164,8 @@ export default function registerGameListeners(socket: TypedSocket) {
       action
     );
 
-    if (player.instance.location !== entity.location ||
+    if (!socket.connected || (def.canInteract && !def.canInteract(entity, player.instance)) ||
+        player.instance.location !== entity.location ||
         !socket.data.session!.interactions.includes(interaction)) return;
     if (newInteraction) {
       const index = socket.data.session!.interactions.findIndex(
@@ -191,29 +194,14 @@ export default function registerGameListeners(socket: TypedSocket) {
       return;
     }
 
-    if (!item || !player.instance.inventory.get(item)) return;
-    if (!player.instance.equipment.canEquip(player.instance, item)) {
-      return;
-    }
-
-    player.instance.equipment.equip(
-      player.instance,
-      structuredClone(
-        new ItemInstance(
-          item.definitionId,
-          1,
-          item.reforge,
-          item.guildId,
-          item.guildName,
-          item.canActAt,
-          item.lastActedAt
-        )
-      ) // Ensure we equip one item
+    const stored = item && player.instance.inventory.get(item);
+    if (!stored || !player.instance.equipment.canEquip(player.instance, stored)) return;
+    const equipped = new ItemInstance(
+      stored.definitionId, 1, stored.reforge, stored.guildId, stored.guildName,
+      stored.canActAt, stored.lastActedAt
     );
-
-    player.instance.inventory.remove(
-      new ItemInstance(item.definitionId, 1, item.reforge)
-    );
+    player.instance.equipment.equip(player.instance, equipped);
+    player.instance.inventory.remove(equipped);
 
     getIo().updateGameState(player.instance._id.toString());
     savePlayer(player.instance);
@@ -224,19 +212,11 @@ export default function registerGameListeners(socket: TypedSocket) {
 
     if (player.instance.health <= 0) return;
 
-    // Check if the item is equipped
-    if (!item || !player.instance.equipment.isEquipped(item)) {
-      return;
-    }
-
-    if (!player.instance.equipment.unequip(item)) {
-      return;
-    }
-
-    player.instance.inventory.add(
-      new ItemInstance(item.definitionId, 1, item.reforge, item.guildId, item.guildName, item.canActAt, item.lastActedAt),
-      true
+    const equipped = item && player.instance.equipment.items.find(
+      candidate => areItemInstancesEqual(candidate, item)
     );
+    if (!equipped || !player.instance.equipment.unequip(equipped)) return;
+    player.instance.inventory.add(equipped, true);
 
     getIo().updateGameState(player.instance._id.toString());
     savePlayer(player.instance);
@@ -396,6 +376,7 @@ export default function registerGameListeners(socket: TypedSocket) {
 
   socket.on("quickLoot", () => {
     const player = getPlayer(socket);
+    if (player.instance.health <= 0) return;
     const location = getLocations()[player.instance.location];
 
     if (!location) {
@@ -407,11 +388,12 @@ export default function registerGameListeners(socket: TypedSocket) {
     ) as ContainerInstance[];
 
     for (const container of containers) {
-      for (const item of container.inventory.getItems()) {
+      for (const item of [...container.inventory.getItems()]) {
         const transferredAmount = player.instance
           .getCraftingInventory()
           .add(item);
 
+        if (!transferredAmount) continue;
         container.inventory.remove(
           restoreFieldsAndMethods(
             {

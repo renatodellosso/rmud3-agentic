@@ -2,9 +2,8 @@ import { signIn, createAccount } from "lib/auth";
 import getCollectionManager from "lib/getCollectionManager";
 import { getWorldDb } from "lib/getMongoClient";
 import getSessionManager from "lib/SessionManager";
-import { ObjectId } from "bson";
+import { startPlaySession } from "./registerSaveListeners";
 import { TypedSocket } from "lib/types/socketioserverutils";
-import getSocketsByPlayerInstanceIds from "lib/getSocketsByPlayerInstanceIds";
 import getPlayerManager from "lib/PlayerManager";
 
 export default function registerAuthListeners(socket: TypedSocket) {
@@ -19,8 +18,7 @@ export default function registerAuthListeners(socket: TypedSocket) {
     );
 
     if (sessionId) {
-      console.log("Sign in successful! User:", email, "Session ID:", sessionId);
-      callback(sessionId.toString());
+      callback(sessionId);
     } else {
       console.log("Sign in failed! User:", email);
       callback(undefined);
@@ -48,28 +46,26 @@ export default function registerAuthListeners(socket: TypedSocket) {
 
     const session = sessionManager.createSession(accountOrError._id);
 
-    console.log("Sign up successful! User:", email, "Session ID:", session._id);
     socket.data.session = session;
-    callback(session._id.toString(), undefined);
+    callback(session._id, undefined);
   });
 
   socket.on("setSessionId", (sessionId, callback) => {
-    if (typeof sessionId !== "string" || !ObjectId.isValid(sessionId)) {
+    if (typeof sessionId !== "string" || !/^[a-f0-9]{64}$/.test(sessionId)) {
       callback(false);
       return;
     }
 
     const sessionManager = getSessionManager();
-    const session = sessionManager.getSession(new ObjectId(sessionId));
+    const session = sessionManager.getSession(sessionId);
 
     if (!session) {
-      console.error("Invalid session ID:", sessionId);
       callback(false);
       return;
     }
 
     if (socket.data.session?.playerInstanceId &&
-        !socket.data.session._id.equals(session._id)) {
+        socket.data.session !== session) {
       callback(false);
       return;
     }
@@ -88,11 +84,9 @@ export default function registerAuthListeners(socket: TypedSocket) {
         return;
       }
 
-      const previous = getSocketsByPlayerInstanceIds()?.get(session.playerInstanceId.toString());
-      if (previous && previous !== socket) previous.disconnect(true);
-      getSocketsByPlayerInstanceIds()?.set(session.playerInstanceId.toString(), socket);
-      playerManager.isOnline.set(session.playerInstanceId.toString(), true);
-      socket.join(player.instance.location);
+      socket.data.session = session;
+      callback(startPlaySession(socket, player.instance, player.progress));
+      return;
     }
 
     socket.data.session = session;

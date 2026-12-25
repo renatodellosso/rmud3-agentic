@@ -152,3 +152,33 @@ test("a committed equipment change survives an abrupt process exit with the play
     await mongo.close();
   }
 });
+
+test("two sign-ins creating saves concurrently keep both characters on the account", async ({ game }) => {
+  const first = client(game.url);
+  const second = client(game.url);
+  const menu = client(game.url);
+  try {
+    assert.ok(await first.emitWithAck("signUp", email, "Twins", password));
+    const signIn = async (socket: Socket) => {
+      const token = await socket.emitWithAck("signIn", email, password);
+      assert.equal(await socket.emitWithAck("setSessionId", token), true);
+    };
+    await signIn(second);
+    const created = await Promise.all([first, second].map((socket, index) =>
+      stateAfter(socket, "createNewSave", "Twin " + index, "Normal")
+    ));
+    await signIn(menu);
+    const saves = EJSON.parse(await menu.emitWithAck("getSaveSelectPageData")) as PlayerSave[];
+    assert.equal(saves.length, 2);
+    for (const { self, progress } of created) {
+      const save = saves.find(entry => entry.progress._id.equals(progress._id));
+      assert.ok(save);
+      assert.ok(save.instance._id.equals(self._id));
+      assert.equal(save.instance.saveName, self.saveName);
+    }
+  } finally {
+    first.close();
+    second.close();
+    menu.close();
+  }
+});

@@ -63,3 +63,25 @@ describe("crafting", () => {
     expect(group.getAllowedRecipes(player)).toEqual([smelt, locked]);
   });
 });
+
+test("crafting spends every matching stack before granting output", () => {
+  const bag = new DirectInventory([
+    new ItemInstance("ironOre", 1),
+    new ItemInstance("coal", 1),
+    new ItemInstance("ironOre", 3),
+  ]);
+  const recipe = new Recipe({ ironOre: 3, coal: 1 }, "ironBar");
+  expect(recipe.craft(bag)).toBe(true);
+  expect(bag.getCountById("ironOre")).toBe(1);
+  expect(bag.getCountById("coal")).toBe(0);
+  expect(bag.getCountById("ironBar")).toBe(1);
+  expect(recipe.craft(bag)).toBe(false);
+});
+
+test("an overweight bag refuses more weight without shrinking the original stack", () => {
+  const bag = new DirectInventory([], 1);
+  bag.add(new ItemInstance("coal", 4), true);
+  expect(bag.add(new ItemInstance("coal", 1))).toBe(0);
+  expect(bag.removeById("coal", -1)).toBe(0);
+  expect(bag.getCountById("coal")).toBe(4);
+});

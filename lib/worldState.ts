@@ -10,6 +10,8 @@ export class WorldState {
   locations = {} as Record<LocationId, Location>;
   readonly services = new Map<SingletonId, unknown>();
   readonly pendingSaves = new Set<Promise<void>>();
+  readonly lastSave = new Map<string, Promise<void>>();
+  readonly pendingUpdates = new Set<Promise<unknown>>();
   readonly timers = new Set<ReturnType<typeof setTimeout>>();
   elapsedMs = 0;
   stopTicks?: () => void;
@@ -41,4 +43,23 @@ export function currentWorld(): WorldState {
 export function runInWorld<T>(world: WorldState, action: () => T): T {
   if (!scope) throw new Error("Game worlds require a Node environment");
   return scope.run(world, action);
+}
+
+// State broadcasts can still be fetching guild data when a socket disconnects.
+export function trackUpdate<T>(update: Promise<T>): Promise<T> {
+  const { pendingUpdates } = currentWorld();
+  pendingUpdates.add(update);
+  update.then(
+    () => pendingUpdates.delete(update),
+    error => {
+      pendingUpdates.delete(update);
+      console.error("Game update failed", error);
+    }
+  );
+  return update;
+}
+
+export async function drainUpdates() {
+  const { pendingUpdates } = currentWorld();
+  while (pendingUpdates.size) await Promise.allSettled(Array.from(pendingUpdates));
 }

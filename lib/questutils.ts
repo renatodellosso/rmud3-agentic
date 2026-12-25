@@ -47,7 +47,9 @@ export function randomQuest(index: number, rng: Rand, now = gameDate()): Quest {
   const questTypes = Object.values(QuestType);
   const type = questTypes[randRangeInt([0, questTypes.length - 1], rng)];
 
-  const id = `${now.toISOString()}-${index}`;
+  const day = new Date(now);
+  day.setHours(0, 0, 0, 0);
+  const id = `${day.toISOString()}-${index}`;
 
   const tomorrow = new Date(now);
   tomorrow.setDate(tomorrow.getDate() + 1);

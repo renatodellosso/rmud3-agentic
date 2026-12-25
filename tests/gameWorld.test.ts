@@ -114,3 +114,32 @@ test("closing a world cancels only its own timers", async () => {
     await Promise.all([a.close(), b.close()]);
   }
 });
+
+test("a session expires at its deadline even without a client request", async () => {
+  const world = createGameWorld({ startTime: 0, seed: "sessions" });
+  try {
+    const manager = world.run(getSessionManager);
+    const session = world.run(() => manager.createSession(new ObjectId()));
+    world.advance(24 * 60 * 60 * 1000 - 1);
+    expect(world.run(() => manager.getSession(session._id))).toBe(session);
+    world.advance(1);
+    expect(world.run(() => manager.getSession(session._id))).toBeUndefined();
+    expect(manager.deleteSession(session._id)).toBe(false);
+  } finally {
+    await world.close();
+  }
+});
+
+test("closing the world waits for in-flight state reads before releasing services", async () => {
+  const { trackUpdate } = await import("lib/worldState");
+  const game = createGameWorld({ seed: "in-flight" });
+  let release!: () => void;
+  const blocked = new Promise<void>(resolve => { release = resolve; });
+  const manager = game.run(getPlayerManager);
+  const update = game.run(() => trackUpdate(blocked.then(() => getPlayerManager())));
+  const shutdown = game.close();
+  await new Promise<void>(resolve => setImmediate(resolve));
+  release();
+  await expect(update).resolves.toBe(manager);
+  await shutdown;
+});

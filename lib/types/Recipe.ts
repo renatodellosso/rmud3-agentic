@@ -59,6 +59,7 @@ export default class Recipe {
   hasInput(inventory: Inventory): boolean {
     return Object.entries(this.input).every(
       ([itemId, quantity]) =>
+        Number.isSafeInteger(quantity) && quantity > 0 &&
         inventory.getCountById(itemId as ItemId) >= quantity
     );
   }
@@ -88,7 +89,7 @@ export default class Recipe {
     }
 
     for (const [itemId, quantity] of Object.entries(this.input)) {
-      inventory.removeById(itemId as ItemId, quantity);
+      if (inventory.removeById(itemId as ItemId, quantity) !== quantity) return false;
     }
 
     for (const item of this.output) {

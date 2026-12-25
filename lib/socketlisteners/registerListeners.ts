@@ -1,3 +1,6 @@
+import getSessionManager from "lib/SessionManager";
+import { getSocket } from "lib/getSocketsByPlayerInstanceIds";
+import Difficulty from "lib/types/Difficulty";
 import { ObjectId } from "bson";
 import { AsyncResource } from "node:async_hooks";
 import registerAuthListeners from "./registerAuthListeners";
@@ -37,7 +40,12 @@ function registerSocketListeners(socket: TypedSocket) {
 // Valid acknowledgements still run even when no character has been selected.
 function acceptPacket(socket: TypedSocket, event: string, args: unknown[]) {
   const [first, second, third] = args;
+  const session = socket.data.session;
+  if (session && getSessionManager().getSession(session._id) !== session) return false;
+  if (session?.playerInstanceId && getSocket(session.playerInstanceId) !== socket) return false;
   const validId = (id: unknown) => typeof id === "string" && ObjectId.isValid(id);
+  if (session?.playerInstanceId &&
+      ["signUp", "selectSave", "createNewSave"].includes(event)) return false;
   switch (event) {
     case "hello":
       return true;
@@ -56,7 +64,7 @@ function acceptPacket(socket: TypedSocket, event: string, args: unknown[]) {
     case "setPrimarySave":
       return !!socket.data.session && validId(first);
     case "createNewSave":
-      return !!socket.data.session && typeof first === "string" && typeof second === "string";
+      return !!socket.data.session && typeof first === "string" && Object.values(Difficulty).includes(second as Difficulty);
   }
   if (!socket.data.session?.playerInstanceId) return false;
   switch (event) {

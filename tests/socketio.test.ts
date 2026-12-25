@@ -115,7 +115,7 @@ async function register(name: string) {
     "signUp", name.toLowerCase() + "@example.com", name, password
   );
   if (!id) throw new Error("Registration failed for " + name);
-  const session = world.run(() => getSessionManager().getSession(new ObjectId(id)));
+  const session = world.run(() => getSessionManager().getSession(id!));
   if (!session) throw new Error("Registration did not create a session");
   return { socket, session };
 }
@@ -151,7 +151,7 @@ test("sign-up rejects an invalid username and issues a usable session for a vali
   expect(error).toMatch(/username/i);
   const [id, failure] = await signup("Alice");
   expect(failure).toBeFalsy();
-  expect(ObjectId.isValid(id!)).toBe(true);
+  expect(id).toMatch(/^[a-f0-9]{64}$/);
   const second = await connect();
   expect(await second.timeout(timeout).emitWithAck("setSessionId", id!)).toBe(true);
 });
@@ -162,12 +162,12 @@ test("sign-in rejects the wrong password and returns a fresh session for the sam
   const client = await connect();
   expect(await client.timeout(timeout).emitWithAck("signIn", email, "incorrect")).toBeFalsy();
   const id = await client.timeout(timeout).emitWithAck("signIn", email, password);
-  expect(ObjectId.isValid(id!)).toBe(true);
+  expect(id).toMatch(/^[a-f0-9]{64}$/);
   expect(id).not.toBe(registered);
   world.run(() => {
     const sessions = getSessionManager();
-    const account = sessions.getSession(new ObjectId(registered))!.accountId;
-    expect(sessions.getSession(new ObjectId(id))!.accountId.equals(account)).toBe(true);
+    const account = sessions.getSession(registered!)!.accountId;
+    expect(sessions.getSession(id!)!.accountId.equals(account)).toBe(true);
   });
 });
 
@@ -407,21 +407,27 @@ test("dropping more than the stack holds cannot create extra items", async () =>
 
 test("an unequip and equip round trip preserves the item across the wire", async () => {
   const { socket, instance } = await play("Alice");
+  const deadline = new Date(Date.UTC(2027, 0, 1));
+  instance.equipment.items[0].canActAt = deadline;
   const original = await snapshot(socket);
   const weapon = original.self.equipment.items[0];
   expect(weapon.definitionId).toBe("rustySword");
   expect(instance.inventory.getCountById("rustySword")).toBe(0);
 
   const unequipped = nextState(socket);
+  weapon.canActAt = new Date(0);
   socket.emit("unequip", weapon);
   const bag = await unequipped;
   expect(bag.self.equipment.items).toHaveLength(0);
   const sword = bag.self.inventory.items.find((item) => item.definitionId === "rustySword")!;
   expect(sword.amount).toBe(1);
+  expect(sword.canActAt).toEqual(deadline);
 
   const equipped = nextState(socket);
+  sword.canActAt = new Date(0);
   socket.emit("equip", sword);
   const state = await equipped;
+  expect(state.self.equipment.items[0].canActAt).toEqual(deadline);
   expect(state.self.equipment.items).toMatchObject([{ definitionId: "rustySword", amount: 1 }]);
   expect(instance.inventory.getCountById("rustySword")).toBe(0);
   expect(instance.equipment.items).toHaveLength(1);
@@ -786,4 +792,124 @@ test("a failed instance write reaches the save drain and a retry persists the pl
       log.mockRestore();
     }
   });
+});
+
+test("a late resume restores room membership exactly once", async () => {
+  const { socket, instance, session } = await play("Alice");
+  await disconnect(socket);
+  world.advance(15000);
+  const room = world.run(getLocations).docks;
+  expect(room.entities.has(instance)).toBe(false);
+  const client = await connect();
+  expect(await client.timeout(timeout).emitWithAck("setSessionId", session._id)).toBe(true);
+  expect(room.entities.has(instance)).toBe(true);
+  expect((await snapshot(client)).self._id.equals(instance._id)).toBe(true);
+});
+
+test("another sign-in taking the same save disconnects the previous owner", async () => {
+  const owner = await play("Alice");
+  const [save] = await listSaves(owner.socket);
+  const next = await connect();
+  const token = await next.timeout(timeout).emitWithAck("signIn", email, password);
+  expect(await next.timeout(timeout).emitWithAck("setSessionId", token!)).toBe(true);
+  const disconnected = new Promise<string>(resolve => owner.socket.once("disconnect", resolve));
+  await next.timeout(timeout).emitWithAck("selectSave", save.progress._id.toString());
+  await disconnected;
+  const stale = await connect();
+  expect(await stale.timeout(timeout).emitWithAck("setSessionId", owner.session._id)).toBe(false);
+  expect((await snapshot(next)).self._id.equals(owner.instance._id)).toBe(true);
+  expect(world.run(getPlayerManager).isOnline.get(owner.instance._id.toString())).toBe(true);
+});
+
+test("invalid difficulty is rejected before creating a save", async () => {
+  const { socket } = await register("Alice");
+  socket.emit("createNewSave", "Broken", "unsupported" as Difficulty);
+  expect(await listSaves(socket)).toEqual([]);
+});
+
+test("a dead player cannot quick loot", async () => {
+  const { socket, instance } = await play("Alice");
+  instance.inventory.add(new ItemInstance("coal", 2), true);
+  socket.emit("dropItem", EJSON.stringify(instance.inventory.getById("coal")));
+  await socket.timeout(timeout).emitWithAck("ping");
+  expect(instance.inventory.getCountById("coal")).toBe(0);
+  instance.health = 0;
+  socket.emit("quickLoot");
+  await socket.timeout(timeout).emitWithAck("ping");
+  expect(instance.inventory.getCountById("coal")).toBe(0);
+});
+
+test("revoking an active session disconnects the player and blocks replay", async () => {
+  const { socket, session } = await play("Alice");
+  const closed = new Promise<string>(resolve => socket.once("disconnect", resolve));
+  expect(world.run(() => getSessionManager().deleteSession(session._id))).toBe(true);
+  expect(await closed).toBe("io server disconnect");
+  const next = await connect();
+  expect(await next.timeout(timeout).emitWithAck("setSessionId", session._id)).toBe(false);
+});
+
+test("a slower first write cannot overwrite a newer save", async () => {
+  const { instance } = await play("Alice");
+  await world.run(async () => {
+    const { jest } = await import("@jest/globals");
+    const { savePlayer } = await import("lib/utils");
+    await drainPlayerSaves();
+    const players = getCollectionManager(await getWorldDb()).getCollection(CollectionId.PlayerInstances);
+    const upsert = players.upsert.bind(players);
+    let release!: () => void;
+    const blocked = new Promise<void>(resolve => { release = resolve; });
+    let signal!: () => void;
+    const started = new Promise<void>(resolve => { signal = resolve; });
+    const write = jest.spyOn(players, "upsert").mockImplementationOnce(async data => {
+      signal();
+      await blocked;
+      return upsert(data);
+    });
+    try {
+      instance.xp = 11;
+      savePlayer(instance);
+      await started;
+      instance.xp = 22;
+      savePlayer(instance);
+      await new Promise<void>(resolve => setImmediate(resolve));
+      expect(write).toHaveBeenCalledTimes(1);
+      release();
+      await drainPlayerSaves();
+      expect(write).toHaveBeenCalledTimes(2);
+      expect((await players.get(instance._id))?.xp).toBe(22);
+    } finally {
+      release();
+      write.mockRestore();
+    }
+  });
+});
+
+test("losing guild membership blocks opening and reusing guild storage", async () => {
+  const { socket, instance, session } = await play("Alice");
+  const { chest, guild } = await world.run(async () => {
+    const room = getLocations().clearing;
+    getLocations()[instance.location].exit(instance);
+    room.enter(instance);
+    const chest = Array.from(room.entities).find(entity => entity.definitionId === "guildStorage")!;
+    const guild = new Guild(instance._id, [instance._id]);
+    await Guild.upsert(guild);
+    return { chest, guild };
+  });
+  const id = chest._id.toString();
+  socket.emit("startInteraction", id);
+  await socket.timeout(timeout).emitWithAck("ping");
+  expect(session.interactions).toHaveLength(0);
+  instance.guildId = guild._id;
+  const opened = nextState(socket, state =>
+    state.interactions.some(interaction => interaction.entityId.toString() === id)
+  );
+  socket.emit("startInteraction", id);
+  await opened;
+  instance.guildId = undefined;
+  const stack = new ItemInstance("coal", 2);
+  instance.inventory.add(stack, true);
+  socket.emit("interact", id, EJSON.stringify({ item: stack, insert: true }));
+  await socket.timeout(timeout).emitWithAck("ping");
+  expect(instance.inventory.getCountById("coal")).toBe(2);
+  expect((await world.run(() => Guild.fromId(guild._id)))!.storage.getCountById("coal")).toBe(0);
 });
