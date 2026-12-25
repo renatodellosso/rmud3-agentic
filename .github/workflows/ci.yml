@@ -50,7 +50,7 @@ jobs:
   test:
     strategy:
       matrix:
-        package: [core, sdk, server, web]
+        package: [core, sdk, server, web, mcp]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
