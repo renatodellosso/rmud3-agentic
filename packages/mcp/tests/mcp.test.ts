@@ -158,11 +158,27 @@ describe("format helpers", () => {
         type: "logOnly",
         actions: [{ id: "readSign", text: "Read Sign" }],
       }],
+      self: {
+        ...makeState().self,
+        abilities: [{
+          ability: {
+            id: '["Rusty Slash","Rusty Sword","rustySword","abc"]',
+            name: "Rusty Slash",
+            description: "Hit",
+            cooldown: 2,
+            targetCount: 1,
+            targetIds: ["t1"],
+          },
+          source: { definitionId: "rustySword", name: "Rusty Sword", canActAt: 0, lastActedAt: 0 },
+        }],
+      },
     });
     const summary = summarizeState(state);
     expect(summary).toContain('exitId="town-square"');
     expect(summary).toContain('entityId="6b2e0001"');
     expect(summary).toContain('actionId="readSign" ("Read Sign")');
+    expect(summary).toContain('abilityId="[\\"Rusty Slash\\",\\"Rusty Sword\\",\\"rustySword\\",\\"abc\\"]"');
+    expect(summary).toContain('targets=["t1"]');
 
     const err = toolErr({
       code: "STALE_STATE",
@@ -321,6 +337,87 @@ describe("GameHost", () => {
     try {
       await host.observe();
       expect(client.selectSave).toHaveBeenCalledWith("prog-2");
+    } finally {
+      host.dispose();
+    }
+  });
+
+  test("rebinds an expired turn only when decision context is unchanged", async () => {
+    const client = new MockClient();
+    const expiredAt = Date.now() - 20_000;
+    let rev = 0;
+    let locationId = "docks";
+    client.observe.mockImplementation(async () => {
+      rev++;
+      const next = makeState({
+        revision: rev,
+        issuedAt: rev === 1 || rev === 4 ? expiredAt : Date.now(),
+        location: {
+          id: locationId,
+          name: locationId,
+          description: "",
+          entities: [],
+          exits: locationId === "docks" ? [{ id: "town-square", name: "Town Square" }] : [],
+        },
+      });
+      client.state = next;
+      client.emit("snapshot", next);
+      return next;
+    });
+    client.submit.mockResolvedValue({ success: true });
+    const host = new GameHost({ url: "http://127.0.0.1:0", client: client as unknown as GameClient });
+    try {
+      // Unchanged world -> silently rebinds from rev 1 to fresh rev 2 and succeeds.
+      const obs1 = await host.observe();
+      const ok = await host.act(obs1.state.revision, "move", "town-square");
+      expect(ok.ok).toBe(true);
+      expect(client.submit).toHaveBeenCalledTimes(1);
+      expect(client.submit.mock.calls[0][0].observedRevision).toBe(2);
+
+      // Changed world (location moved while thinking) -> rejects with STALE_STATE instead of submitting.
+      const obs2 = await host.observe();
+      locationId = "tavern";
+      const stale = await host.act(obs2.state.revision, "move", "town-square");
+      expect(stale.ok).toBe(false);
+      if (!stale.ok) expect(stale.code).toBe("STALE_STATE");
+      expect(client.submit).toHaveBeenCalledTimes(1);
+    } finally {
+      host.dispose();
+    }
+  });
+
+  test("notes immediately completed one-shot interactions even when another menu is open", async () => {
+    const client = new MockClient();
+    client.observe.mockImplementation(async () => {
+      const next = makeState({
+        revision: (client.state?.revision ?? 0) + 1,
+        interactions: [
+          { entityId: "mystic-1", type: "logOnly", actions: [{ id: "leave", text: "Goodbye" }] },
+        ],
+      });
+      client.state = next;
+      client.emit("snapshot", next);
+      return next;
+    });
+    client.submit
+      .mockResolvedValueOnce({ success: true })
+      .mockResolvedValueOnce({ success: false, code: "NOT_OPEN", message: "Open the interaction first." });
+    const host = new GameHost({ url: "http://127.0.0.1:0", client: client as unknown as GameClient });
+    try {
+      const obs = await host.observe();
+      const started = await host.act(obs.state.revision, "startInteraction", "board-1");
+      expect(started.ok).toBe(true);
+      if (started.ok) {
+        expect(started.summary).toContain("completed and closed immediately");
+      }
+
+      const nextRev = host.getStatus().turnRevision!;
+      const failed = await host.act(nextRev, "interact", "board-1", "acceptQuest");
+      expect(failed.ok).toBe(false);
+      if (!failed.ok) {
+        expect(failed.code).toBe("NOT_OPEN");
+        expect(failed.message).toContain("No interaction menu is open for that entity");
+      }
     } finally {
       host.dispose();
     }

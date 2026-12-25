@@ -106,7 +106,7 @@ export function registerTools(server: McpServer, host: GameHost) {
   server.registerTool(
     "observe",
     {
-      description: "Fetch a fresh authoritative game snapshot and open a single-use action turn fenced to its revision.",
+      description: "Fetch a fresh authoritative game snapshot and open a single-use action turn fenced to its revision. If no save exists yet, call create_save first.",
       inputSchema: {
         includeMap: z.boolean().optional().describe("Include the visited room map (default true)."),
         includeVault: z.boolean().optional().describe("Include full vault inventory (default true)."),
@@ -118,10 +118,12 @@ export function registerTools(server: McpServer, host: GameHost) {
         const res = await host.observe({ includeMap, includeVault, includeLog });
         return toolOk(res, res.summary);
       } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        const noSave = /no character save/i.test(message);
         return toolErr({
-          code: "INTERNAL_ERROR",
-          message: error instanceof Error ? error.message : String(error),
-          retryHint: "wait_and_observe",
+          code: noSave ? "NO_PLAYER" : "INTERNAL_ERROR",
+          message,
+          retryHint: noSave ? "change_action" : "wait_and_observe",
         });
       }
     }
@@ -263,7 +265,7 @@ export function registerTools(server: McpServer, host: GameHost) {
   server.registerTool(
     "start_interaction",
     {
-      description: "Open an interactable entity in the current room. Pass the exact hex entityId string (NOT the display name).",
+      description: "Open an interactable entity in the current room. Pass the exact hex entityId string (NOT the display name). Some entities complete immediately and print output to Events without opening a menu.",
       inputSchema: {
         entityId: z.string().min(1).describe("Exact hex entityId from Entities (e.g. 6b2e...), NOT the entity name."),
         observedRevision: revisionSchema,
@@ -276,7 +278,7 @@ export function registerTools(server: McpServer, host: GameHost) {
   server.registerTool(
     "choose_interaction_action",
     {
-      description: "Choose a string actionId from an open logOnly interaction menu. Pass only the actionId value (e.g. 'readSign'), NOT the label text.",
+      description: "Choose a string actionId from an open logOnly interaction menu. Only call this when Open interactions lists actionId values; pass only the actionId (e.g. 'readSign'), NOT the label text.",
       inputSchema: {
         entityId: z.string().min(1).describe("Exact hex entityId of the open interaction."),
         actionId: z.string().min(1).describe("Exact actionId string only (e.g. 'readSign'), NOT 'readSign:Read Sign'."),

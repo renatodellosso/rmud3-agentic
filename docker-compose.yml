@@ -87,7 +87,16 @@ services:
 models:
   llm:
     model: ${LLM_MODEL:-ai/qwen3:8B-Q4_K_M}
-    context_size: 32768
+    context_size: 65536
+    runtime_flags:
+      - "--parallel"
+      - "2"
+      - "--flash-attn"
+      - "on"
+      - "--cache-type-k"
+      - "q8_0"
+      - "--cache-type-v"
+      - "q8_0"
 
 volumes:
   mongo_data:

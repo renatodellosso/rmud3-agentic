@@ -39,7 +39,7 @@ services:
       STARTUP_JITTER_MS: ${STARTUP_JITTER_MS:-30000}
       RUN_TIMEOUT_MS: ${RUN_TIMEOUT_MS:-600000}
       TURN_PAUSE_MS: ${TURN_PAUSE_MS:-5000}
-      CONTINUE_EVERY: ${CONTINUE_EVERY:-1}
+      CONTINUE_EVERY: ${CONTINUE_EVERY:-3}
     # Anonymous volume gives every scaled replica its own isolated /workspace.
     volumes:
       - /workspace
@@ -49,4 +49,13 @@ models:
   llm:
     # Override with any tool-capable model supported by Docker Model Runner.
     model: ${LLM_MODEL:-ai/qwen3:8B-Q4_K_M}
-    context_size: 32768
+    context_size: 65536
+    runtime_flags:
+      - "--parallel"
+      - "2"
+      - "--flash-attn"
+      - "on"
+      - "--cache-type-k"
+      - "q8_0"
+      - "--cache-type-v"
+      - "q8_0"

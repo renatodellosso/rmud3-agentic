@@ -1,6 +1,7 @@
 import {
   CommandControl,
   CommandOutcomeUnknown,
+  commandGuard,
   createClient,
   type ControllerTurn,
   type Difficulty,
@@ -8,6 +9,7 @@ import {
   type GameCommandArgs,
   type GameCommandResult,
   type GameState,
+  type Intent,
   type Mutation,
 } from "@rmud3/sdk";
 import { commandLifetimeMs } from "@rmud3/sdk/protocol";
@@ -246,12 +248,45 @@ export class GameHost {
     };
   }
 
+  private sameDecisionContext<K extends ActionName>(
+    before: GameState,
+    after: GameState,
+    event: K,
+    args: GameCommandArgs[K]
+  ) {
+    if (before.worldRunId !== after.worldRunId ||
+        before.location.id !== after.location.id ||
+        before.dungeonEpoch !== after.dungeonEpoch ||
+        after.self.health <= 0) {
+      return false;
+    }
+    const intent = { event, args } as Intent;
+    if (commandGuard(before.guards, intent) !== commandGuard(after.guards, intent)) {
+      return false;
+    }
+    if (event === "move") {
+      const exitId = args[0] as string;
+      return after.location.exits.some(exit => exit.id === exitId);
+    }
+    if (event === "startInteraction") {
+      const entityId = args[0] as string;
+      return after.location.entities.some(entity => entity._id === entityId && entity.interactable);
+    }
+    if (event === "activateAbility") {
+      const [abilityId, targetIds] = args as [string, string[]];
+      const match = after.self.abilities.find(entry => entry.ability.id === abilityId);
+      if (!match) return false;
+      return targetIds.every(id => match.ability.targetIds.includes(id));
+    }
+    return true;
+  }
+
   private async tryRefreshTurn() {
     try {
       const turn = await this.control.controllerTurn();
       this.activeTurn = turn;
       this.latestState = turn.state;
-      return turn.state;
+      return turn;
     } catch {
       return undefined;
     }
@@ -273,7 +308,8 @@ export class GameHost {
     }
     const turn = this.activeTurn;
     if (!turn) {
-      const state = await this.tryRefreshTurn();
+      const freshTurn = await this.tryRefreshTurn();
+      const state = freshTurn?.state;
       const events = this.events.drain();
       return {
         ok: false,
@@ -286,7 +322,8 @@ export class GameHost {
       };
     }
     if (turn.state.revision !== observedRevision) {
-      const fresh = await this.tryRefreshTurn();
+      const freshTurn = await this.tryRefreshTurn();
+      const fresh = freshTurn?.state;
       const events = this.events.drain();
       return {
         ok: false,
@@ -300,9 +337,41 @@ export class GameHost {
     }
 
     this.activeTurn = undefined;
+    let active = turn;
+    // Slow local LLM inference often outlives the 15s Protocol v2 command TTL.
+    // If nothing relevant to this decision changed, silently rebind to a fresh turn
+    // rather than weakening server-side expiry or making the model repeat itself.
+    if (Date.now() >= active.state.issuedAt + commandLifetimeMs - 500) {
+      const freshTurn = await this.tryRefreshTurn();
+      if (!freshTurn) {
+        const events = this.events.drain();
+        return {
+          ok: false,
+          code: "EXPIRED",
+          message: "Command expired and state refresh failed.",
+          retryHint: "replan_with_new_revision",
+          events,
+        };
+      }
+      if (!this.sameDecisionContext(turn.state, freshTurn.state, event, args)) {
+        const events = this.events.drain();
+        return {
+          ok: false,
+          code: "STALE_STATE",
+          message: "World changed while deciding. Replan with the updated state.",
+          retryHint: "replan_with_new_revision",
+          state: projectView(freshTurn.state),
+          summary: summarizeState(freshTurn.state, events),
+          events,
+        };
+      }
+      this.activeTurn = undefined;
+      active = freshTurn;
+    }
+
     let result: GameCommandResult;
     try {
-      result = await turn.act(event, ...args);
+      result = await active.act(event, ...args);
     } catch (error) {
       if (error instanceof CommandOutcomeUnknown) {
         this.uncertain = true;
@@ -316,7 +385,8 @@ export class GameHost {
         };
       }
       const message = error instanceof Error ? error.message : String(error);
-      const fresh = await this.tryRefreshTurn();
+      const freshTurn = await this.tryRefreshTurn();
+      const fresh = freshTurn?.state;
       const events = this.events.drain();
       return {
         ok: false,
@@ -330,18 +400,23 @@ export class GameHost {
     }
 
     if (!result.success) {
-      const fresh = await this.tryRefreshTurn();
+      const freshTurn = await this.tryRefreshTurn();
+      const fresh = freshTurn?.state;
       const events = this.events.drain();
       let remainingMs: number | undefined;
       if (result.code === "COOLDOWN" && event === "activateAbility") {
         const abilityId = args[0];
-        const ability = turn.state.self.abilities.find(a => a.ability.id === abilityId);
-        if (ability) remainingMs = Math.max(0, ability.source.canActAt - turn.state.serverTime);
+        const ability = active.state.self.abilities.find(a => a.ability.id === abilityId);
+        if (ability) remainingMs = Math.max(0, ability.source.canActAt - active.state.serverTime);
+      }
+      let message = result.message;
+      if (result.code === "NOT_OPEN" && fresh && !fresh.interactions.some(interaction => interaction.entityId === args[0])) {
+        message += " No interaction menu is open for that entity; one-shot entities finish immediately without opening a menu.";
       }
       return {
         ok: false,
         code: result.code,
-        message: result.message,
+        message,
         retryHint: retryHintFor(result.code),
         state: fresh && projectView(fresh),
         summary: fresh && summarizeState(fresh, events),
@@ -350,7 +425,8 @@ export class GameHost {
       };
     }
 
-    const next = await this.tryRefreshTurn();
+    const nextTurn = await this.tryRefreshTurn();
+    const next = nextTurn?.state;
     const events = this.events.drain();
     if (!next) {
       return {
@@ -360,11 +436,15 @@ export class GameHost {
         warning: "post_action_observe_failed",
       };
     }
+    let summary = summarizeState(next, events);
+    if (event === "startInteraction" && !next.interactions.some(interaction => interaction.entityId === args[0])) {
+      summary += "\nNote: Interaction completed and closed immediately (no menu actions available). Check Events above for the result.";
+    }
     return {
       ok: true,
       state: projectView(next),
       events,
-      summary: summarizeState(next, events),
+      summary,
     };
   }
 
@@ -398,7 +478,7 @@ export class GameHost {
     const receipt = await this.control.reconcile(options);
     if (!receipt) {
       this.uncertain = false;
-      const state = await this.tryRefreshTurn();
+      const state = (await this.tryRefreshTurn())?.state;
       return {
         ok: true as const,
         status: "none" as const,
@@ -409,7 +489,7 @@ export class GameHost {
     if (receipt.status === "applied" || receipt.status === "rejected") {
       this.uncertain = false;
       this.uncertainWorldRunId = undefined;
-      const state = await this.tryRefreshTurn();
+      const state = (await this.tryRefreshTurn())?.state;
       return {
         ok: true as const,
         status: receipt.status,
@@ -419,7 +499,7 @@ export class GameHost {
       };
     }
     if (receipt.status === "unknown") {
-      const state = await this.tryRefreshTurn();
+      const state = (await this.tryRefreshTurn())?.state;
       if (options?.acceptUnknown || (state && state.worldRunId !== this.uncertainWorldRunId)) {
         this.uncertain = false;
         this.uncertainWorldRunId = undefined;

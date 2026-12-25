@@ -149,9 +149,9 @@ export class PlayerInstance extends CreatureInstance {
   ): { amount: number; type: DamageType }[] {
     const damageTaken = super.takeDamage(damage, source, entitySource);
 
-    for (const d of damageTaken) {
-      if (this.health > 0 && d.amount > 0)
-        getIo().emit(this._id.toString(), "tookDamage", damageTaken);
+    const totalDamage = damageTaken.reduce((sum, d) => sum + (d.amount > 0 ? d.amount : 0), 0);
+    if (this.health > 0 && totalDamage > 0) {
+      getIo().emit(this._id.toString(), "tookDamage", totalDamage);
     }
 
     return damageTaken;

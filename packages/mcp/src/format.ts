@@ -74,6 +74,16 @@ export function summarizeState(state: GameState, events: HostEvent[] = []): stri
     return `${e.name} (${meta.join(", ")})`;
   });
   if (entities.length) lines.push(`Entities: ${entities.join(", ")}`);
+  if (state.self.abilities.length) {
+    const abilities = state.self.abilities.map(({ ability, source }) => {
+      const cdMs = Math.max(0, source.canActAt - state.serverTime);
+      const targets = ability.targetIds.slice(0, 6);
+      const more = ability.targetIds.length > targets.length ? `, +${ability.targetIds.length - targets.length}` : "";
+      const cd = cdMs > 0 ? `, cd=${Math.ceil(cdMs / 1000)}s` : "";
+      return `${ability.name} (abilityId=${JSON.stringify(ability.id)}, targets=[${targets.map(id => JSON.stringify(id)).join(", ")}${more}]${cd})`;
+    });
+    lines.push(`Abilities: ${abilities.join(", ")}`);
+  }
   if (state.interactions.length) {
     lines.push(
       `Open interactions: ${state.interactions.map(i => {
@@ -81,8 +91,8 @@ export function summarizeState(state: GameState, events: HostEvent[] = []): stri
         if (i.actions?.length) {
           return `${label} actions=[${i.actions.map(a => `actionId="${a.id}" ("${a.text}")`).join(", ")}]`;
         }
-        if (i.recipes) return `${label} recipes=${i.recipes.length}`;
-        if (i.inventory) return `${label} items=${i.inventory.items.length}`;
+        if (i.recipes) return `${label} recipes=${i.recipes.length} (use craft_or_buy with recipeIndex 0..${Math.max(0, i.recipes.length - 1)})`;
+        if (i.inventory) return `${label} items=${i.inventory.items.length} (use transfer_item)`;
         return label;
       }).join(", ")}`
     );
