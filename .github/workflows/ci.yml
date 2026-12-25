@@ -30,8 +30,27 @@ jobs:
 
       - name: Build project
         run: pnpm run build
+      - run: pnpm check
+      - name: Verify standalone SDK
+        run: |
+          consumer=$(mktemp -d)
+          pnpm --filter @rmud3/sdk pack --pack-destination "$consumer"
+          cd "$consumer"
+          pnpm add ./*.tgz
+          node -e '
+            const assert = require("node:assert/strict")
+            require("@rmud3/sdk/protocol")
+            assert(!Object.keys(require.cache).some(path => path.includes("socket.io-client")))
+            const client = require("@rmud3/sdk").createClient({ autoConnect: false })
+            assert.equal(client.connected, false)
+            client.disconnect()
+          '
+
 
   test:
+    strategy:
+      matrix:
+        package: [core, sdk, server, web]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -49,7 +68,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Run tests
-        run: pnpm run test
+        run: pnpm build:lib && pnpm --filter @rmud3/${{ matrix.package }} test
 
   e2e:
     runs-on: ubuntu-24.04

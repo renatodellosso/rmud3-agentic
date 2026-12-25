@@ -3,49 +3,40 @@
   "packageManager": "pnpm@10.17.1",
   "private": true,
   "scripts": {
-    "dev": "tsx server.ts",
-    "build": "next build",
-    "start": "cross-env NODE_ENV=production tsx server.ts",
-    "start:prod": "export NODE_ENV=production; tsx server.ts",
-    "test": "cross-env NODE_OPTIONS=\"$NODE_OPTIONS --experimental-vm-modules\" jest --ci",
+    "dev": "pnpm build:lib && tsx scripts/start.ts",
+    "build": "pnpm -r run build",
+    "start": "cross-env NODE_ENV=production tsx scripts/start.ts",
+    "start:prod": "pnpm start",
+    "test": "pnpm build:lib && pnpm -r run test",
     "test:e2e": "playwright test",
     "docker:build": "docker build -t rmud3 .",
-    "docker:run": "docker run -p 80:80 rmud3"
+    "docker:run": "docker run -p 80:80 rmud3",
+    "build:lib": "pnpm -r --filter \"!@rmud3/web\" run build",
+    "check": "pnpm build:lib && pnpm -r run typecheck && tsc --noEmit && node scripts/check-boundaries.mjs"
   },
   "dependencies": {
-    "@tailwindcss/postcss": "^4.1.7",
-    "argon2": "^0.43.0",
-    "bson": "^6.10.4",
-    "cross-env": "^7.0.3",
-    "discord.js": "^14.21.0",
-    "dotenv": "^16.5.0",
-    "mongodb": "^6.16.0",
-    "next": "15.3.4",
-    "node-cache": "^5.1.2",
-    "postcss": "^8.5.3",
-    "rand-seed": "^3.0.0",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0",
-    "react-snow-overlay": "^1.0.12",
-    "server-only": "^0.0.1",
-    "socket.io": "^4.8.1",
-    "socket.io-client": "^4.8.1",
-    "tailwindcss": "^4.1.8"
+    "@rmud3/web": "workspace:*",
+    "@rmud3/server": "workspace:*",
+    "@rmud3/sdk": "workspace:*"
   },
   "devDependencies": {
-    "@testing-library/jest-dom": "6.1.5",
-    "@testing-library/react": "14.1.2",
-    "@types/jest": "29.5.11",
-    "@types/react": "18.2.45",
+    "@types/node": "24.0.7",
+    "cross-env": "^7.0.3",
     "jest": "29.7.0",
-    "jest-environment-jsdom": "29.7.0",
+    "tsx": "^4.19.4",
+    "esbuild": "0.25.5",
+    "typescript": "5.3.3",
+    "ts-node": "^10.9.2",
     "mongodb-memory-server-core": "10.3.0",
     "@playwright/test": "1.58.2",
-    "ts-node": "^10.9.2",
-    "tsx": "^4.19.4",
-    "typescript": "5.3.3"
+    "mongodb": "^6.16.0"
   },
   "pnpm": {
-    "onlyBuiltDependencies": ["@tailwindcss/oxide", "argon2", "esbuild", "sharp"]
+    "onlyBuiltDependencies": [
+      "@tailwindcss/oxide",
+      "argon2",
+      "esbuild",
+      "sharp"
+    ]
   }
 }

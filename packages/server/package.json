@@ -1,0 +1,41 @@
+{
+  "name": "@rmud3/server",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "cross-env NODE_OPTIONS=--experimental-vm-modules jest --ci --runInBand",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "start": "node dist/main.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@rmud3/core": "workspace:*",
+    "@rmud3/sdk": "workspace:*",
+    "bson": "^6.10.4",
+    "argon2": "^0.43.0",
+    "socket.io": "^4.8.1",
+    "node-cache": "^5.1.2",
+    "discord.js": "^14.21.0",
+    "dotenv": "^16.5.0",
+    "mongodb": "^6.16.0"
+  },
+  "devDependencies": {
+    "typescript": "5.3.3",
+    "jest": "29.7.0",
+    "@types/jest": "29.5.11",
+    "@jest/globals": "29.7.0",
+    "@types/node": "24.0.7",
+    "socket.io-client": "^4.8.1"
+  }
+}

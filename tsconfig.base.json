@@ -1,0 +1,8 @@
+{
+  "compilerOptions": {
+    "target": "ES2022", "module": "CommonJS", "moduleResolution": "node",
+    "strict": true, "esModuleInterop": true, "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true, "resolveJsonModule": true,
+    "lib": ["ES2023"], "declaration": true, "sourceMap": true
+  }
+}
