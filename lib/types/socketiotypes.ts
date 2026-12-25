@@ -42,8 +42,8 @@ export interface ClientToServerEvents {
     ) => void
   ) => void;
   setPrimarySave: (instanceId: string) => void;
-  createNewSave: (saveName: string, difficulty: Difficulty) => void;
-  selectSave: (progressId: string) => void;
+  createNewSave: (saveName: string, difficulty: Difficulty, ready?: () => void) => void;
+  selectSave: (progressId: string, ready?: () => void) => void;
   deleteSave: (progressId: string) => void;
   requestGameState: () => void;
   move: (newLocationId: LocationId) => void;

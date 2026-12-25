@@ -23,6 +23,10 @@ async function start(uri: string, db: string) {
     ]);
     return {
       url: "http://127.0.0.1:" + ready.port,
+      async crash() {
+        child.kill("SIGKILL");
+        assert.deepEqual(await exited, [null, "SIGKILL"]);
+      },
       async stop() {
         if (child.connected) child.send("stop");
         const timer = setTimeout(() => child.kill("SIGKILL"), 10000);
@@ -44,7 +48,7 @@ type App = {
   url: string;
   uri: string;
   dbName: string;
-  restart: () => Promise<void>;
+  restart: (mode?: "crash") => Promise<void>;
 };
 
 export const test = base.extend<{ game: App }>({
@@ -65,8 +69,9 @@ export const test = base.extend<{ game: App }>({
         },
         uri,
         dbName,
-        async restart() {
-          await server!.stop();
+        async restart(mode) {
+          if (mode === "crash") await server!.crash();
+          else await server!.stop();
           server = undefined;
           server = await start(uri, dbName);
         },

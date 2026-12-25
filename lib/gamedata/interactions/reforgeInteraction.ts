@@ -34,10 +34,7 @@ export default function reforgeInteraction(
     return interaction;
   }
   else {
-    if (
-      !inventory.getById("money") ||
-      inventory.getById("money")!.amount < REFORGE_COST
-    ) {
+    if (inventory.getCountById("money") < REFORGE_COST) {
       getIo().sendMsgToPlayer(
         player._id.toString(),
         `Can't afford to reforge, at least ${REFORGE_COST} ${items["money"].getName} are needed!`

@@ -1,4 +1,4 @@
-import { test } from "./fixtures";
+import { test, expect } from "./fixtures";
 import assert from "node:assert/strict";
 import { MongoClient } from "mongodb";
 import { EJSON } from "bson";
@@ -72,5 +72,83 @@ test("save data survives a process restart and restored inventory methods work",
 
   } finally {
     await verifier.close();
+  }
+});
+
+test("eight concurrent players receive each message once and persist distinct saves", async ({ game }) => {
+  const sockets = Array.from({ length: 8 }, () => client(game.url));
+  const verifier = new MongoClient(game.uri);
+  try {
+    const saves = await Promise.all(sockets.map(async (socket, index) => {
+      const name = "Runner" + index;
+      assert.ok(await socket.emitWithAck("signUp", name + "@example.com", name, password));
+      return (await stateAfter(socket, "createNewSave", name, "Normal")).self;
+    }));
+    const names = saves.map(player => player.name).sort();
+    assert.equal(new Set(names).size, sockets.length);
+    const received = sockets.map(() => [] as string[]);
+    sockets.forEach((socket, index) => {
+      socket.on("addMessage", (line: string) => {
+        if (line.includes(": burst-")) received[index].push(line);
+      });
+    });
+    const expected: string[] = [];
+    for (let round = 0; round < 5; round++) {
+      const message = "burst-" + round;
+      sockets.forEach(socket => socket.emit("chat", message));
+      await Promise.all(sockets.map(socket => socket.emitWithAck("ping")));
+      expected.push(...names.map(name => name + ": " + message));
+      expected.sort();
+      await expect.poll(() => received.map(lines => [...lines].sort())).toEqual(sockets.map(() => expected));
+    }
+    await Promise.all(sockets.map(async (socket, index) => {
+      const state = await stateAfter(socket, "unequip", saves[index].equipment.items[0]);
+      assert.equal(state.self.name, saves[index].name);
+      assert.equal(state.self.equipment.items.length, 0);
+      socket.close();
+    }));
+    await game.restart();
+    const collection = verifier.db(game.dbName).collection("PlayerInstances");
+    const stored = await collection.find({ _id: { $in: saves.map(player => player._id) } }).toArray();
+    assert.deepEqual(stored.map(player => player.name).sort(), names);
+    for (const player of stored) {
+      assert.equal(player.equipment.items.length, 0);
+      assert.deepEqual(player.inventory.items.map((item: { definitionId: string }) => item.definitionId), ["rustySword"]);
+    }
+  } finally {
+    sockets.forEach(socket => socket.close());
+    await verifier.close();
+  }
+});
+
+
+test("a committed equipment change survives an abrupt process exit with the player online", async ({ game }) => {
+  const socket = client(game.url);
+  const mongo = new MongoClient(game.uri);
+  try {
+    assert.ok(await socket.emitWithAck("signUp", email, "Survivor", password));
+    const initial = await stateAfter(socket, "createNewSave", "Recovery", "Normal");
+    const sword = initial.self.equipment.items[0];
+    const changed = await stateAfter(socket, "unequip", sword);
+    assert.equal(changed.self.equipment.items.length, 0);
+    const players = mongo.db(game.dbName).collection("PlayerInstances");
+    const filter = { _id: initial.self._id };
+    await expect.poll(async () => (await players.findOne(filter))?.inventory.items[0]?.definitionId)
+      .toBe(sword.definitionId);
+    assert.ok(socket.connected);
+    await game.restart("crash");
+    const fresh = client(game.url);
+    try {
+      const session = await fresh.emitWithAck("signIn", email, password);
+      assert.equal(await fresh.emitWithAck("setSessionId", session), true);
+      const restored = await stateAfter(fresh, "selectSave", initial.progress._id.toString());
+      assert.equal(restored.self.equipment.items.length, 0);
+      assert.deepEqual(restored.self.inventory.items.map(item => item.definitionId), [sword.definitionId]);
+    } finally {
+      fresh.close();
+    }
+  } finally {
+    socket.close();
+    await mongo.close();
   }
 });

@@ -156,7 +156,7 @@ export default function registerSaveListeners(socket: TypedSocket) {
     await accountsCollection.upsert(account);
   });
 
-  socket.on("createNewSave", async (saveName, difficulty) => {
+  socket.on("createNewSave", async (saveName, difficulty, ready) => {
     if (!socket.data.session) {
       console.error("No session set for socket");
       return;
@@ -192,17 +192,17 @@ export default function registerSaveListeners(socket: TypedSocket) {
     instance.name = account!.username;
     instance.saveName = saveName;
 
-    instancesCollection.upsert(instance);
-    progressesCollection.upsert(progress);
+    await Promise.all([instancesCollection.upsert(instance), progressesCollection.upsert(progress)]);
 
     account.playerProgresses.push(progress._id);
 
-    accountsCollection.upsert(account);
+    await accountsCollection.upsert(account);
 
     startPlaySession(socket, instance, progress);
+    if (typeof ready === "function") ready();
   });
 
-  socket.on("selectSave", async (strProgressId: string) => {
+  socket.on("selectSave", async (strProgressId: string, ready) => {
     const progressId = new ObjectId(strProgressId);
 
     const db = await getWorldDb();
@@ -262,6 +262,7 @@ export default function registerSaveListeners(socket: TypedSocket) {
     }
 
     startPlaySession(socket, instance, progress);
+    if (typeof ready === "function") ready();
   });
 
   socket.on("deleteSave", async (strProgressId: string) => {
@@ -312,7 +313,7 @@ export default function registerSaveListeners(socket: TypedSocket) {
     account.playerProgresses = account.playerProgresses.filter(
       (p) => !p.equals(progressId)
     );
-    accountsCollection.upsert(account);
+    await accountsCollection.upsert(account);
 
     // Find instance
     const instancesCollection = collectionManager.getCollection(

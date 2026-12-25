@@ -1,5 +1,6 @@
 /** @jest-environment node */
 import { createGameWorld } from "lib/GameWorld";
+import { ContainerInstance } from "lib/types/entities/container";
 import { DisabledIo } from "lib/ClientFriendlyIo";
 import { DamageType } from "lib/types/Damage";
 import { CreatureInstance } from "lib/types/entities/creature";
@@ -160,4 +161,36 @@ test("a training dummy's guaranteed reward ends up in the corpse", () => {
       { definitionId: "certificateOfAchievement", amount: 1 },
     ]);
   });
+});
+
+test.each([
+  [Difficulty.Normal, 2, 1, 0, 0],
+  [Difficulty.Hard, 2, 1, 0, 0],
+  [Difficulty.VeryHard, 0, 0, 2, 1],
+  [Difficulty.Insane, 0, 0, 0, 0],
+] as const)("lethal damage on %s applies the item penalty through respawn", (difficulty, bag, equipped, dropped, swords) => {
+  const room = world.run(getLocations).docks;
+  const player = world.run(() => {
+    const { instance } = getDefaultPlayerAndProgress(difficulty);
+    instance.inventory.add(new ItemInstance("coal", 2), true);
+    instance.vault.inventory.add(new ItemInstance("ironBar", 3), true);
+    room.enter(instance);
+    const attacker = new CreatureInstance("slime", "docks");
+    instance.takeDamage([{ type: DamageType.Fire, amount: 10000 }], attacker, attacker);
+    return instance;
+  });
+
+  expect(player.health).toBeLessThanOrEqual(0);
+  const corpses = Array.from(room.entities).filter((entity): entity is ContainerInstance => entity instanceof ContainerInstance);
+  expect(corpses).toHaveLength(1);
+  expect(corpses[0].inventory.getCountById("coal")).toBe(dropped);
+  expect(corpses[0].inventory.getCountById("rustySword")).toBe(swords);
+  world.advance(1249);
+  expect(room.entities.has(player)).toBe(false);
+  world.advance(1);
+  expect(room.entities.has(player)).toBe(true);
+  expect(player.health).toBeGreaterThan(0);
+  expect(player.inventory.getCountById("coal")).toBe(bag);
+  expect(player.equipment.items).toHaveLength(equipped);
+  expect(player.vault.inventory.getCountById("ironBar")).toBe(3);
 });

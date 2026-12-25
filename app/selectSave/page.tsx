@@ -17,8 +17,9 @@ function PlayerSaveCard({
   isPrimary: boolean;
 }) {
   function selectSave() {
-    socket.emit("selectSave", save.progress._id.toString());
-    location.href = "/play";
+    socket.emit("selectSave", save.progress._id.toString(), () => {
+      location.href = "/play";
+    });
   }
 
   function deleteSave() {
@@ -125,8 +126,9 @@ export default function SelectSave() {
     setSubmitting(true);
     setError("");
 
-    socket.emit("createNewSave", saveName, selectedDifficulty);
-    location.href = "/play";
+    socket.emit("createNewSave", saveName, selectedDifficulty, () => {
+      location.href = "/play";
+    });
   }
 
   return (

@@ -32,6 +32,9 @@ export default function inventoryInteraction(
     };
 
     const item: ItemInstance = parsedAction.item;
+    if (typeof parsedAction.insert !== "boolean" || !Number.isSafeInteger(item?.amount) || item.amount <= 0) {
+      return interaction;
+    }
     const foundItem = EJSON.parse(
       EJSON.stringify(
         parsedAction.insert ? player.inventory.get(item) : inventory.get(item)

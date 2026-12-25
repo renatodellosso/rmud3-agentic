@@ -647,3 +647,143 @@ test("a stale ability command cannot affect an entity in a different room", asyn
   expect(bob.instance.health).toBe(health);
   expect(instance.inventory.getCountById("healthPotion5")).toBe(2);
 });
+
+test("a shop purchase spends the exact marked-up price and cannot be replayed without funds", async () => {
+  const { instance } = await play("Buyer");
+  await world.run(async () => {
+    const { default: shop } = await import("lib/gamedata/interactions/shopInteraction");
+    instance.level = 10;
+    instance.inventory.add(new ItemInstance("money", 3), true);
+    const menu = await shop(instance, instance, undefined, undefined);
+    expect(menu!.recipes![0].input).toEqual({ money: 3 });
+    await shop(instance, instance, menu, 0);
+    await shop(instance, instance, menu, 0);
+    expect(instance.getCraftingInventory().getCountById("meat")).toBe(1);
+    expect(instance.getCraftingInventory().getCountById("money")).toBe(0);
+  });
+});
+
+test("reforging charges once across the bag and vault and rejects invalid slots", async () => {
+  const { instance } = await play("Smith");
+  await world.run(async () => {
+    const { default: reforge } = await import("lib/gamedata/interactions/reforgeInteraction");
+    const menu = reforge(instance, instance, undefined, undefined, "Forge");
+    const sword = instance.equipment.items[0];
+    const inventory = instance.getCraftingInventory();
+    instance.inventory.add(new ItemInstance("money", 10), true);
+    instance.vault.inventory.add(new ItemInstance("money", 15), true);
+    for (const index of [-1, 0.5, 1]) reforge(instance, instance, menu, index, "Forge");
+    expect(inventory.getCountById("money")).toBe(25);
+    expect(sword.reforge).toBeUndefined();
+    reforge(instance, instance, menu, 0, "Forge");
+    expect(inventory.getCountById("money")).toBe(0);
+    expect(sword.reforge).toBeDefined();
+    const rolled = sword.reforge;
+    reforge(instance, instance, menu, 0, "Forge");
+    expect(sword.reforge).toBe(rolled);
+    expect(instance.equipment.items).toEqual([sword]);
+  });
+});
+
+test("vault transfers respect capacity and reject malformed quantities", async () => {
+  const { instance } = await play("Keeper");
+  await world.run(async () => {
+    const { default: transfer } = await import("lib/gamedata/interactions/inventoryInteraction");
+    const vault = instance.vault.inventory;
+    vault.maxWeight = 1;
+    instance.inventory.add(new ItemInstance("coal", 4), true);
+    const menu = transfer(instance, instance, undefined, undefined, vault, "Vault");
+    function move(amount: number, insert: boolean) {
+      const action = EJSON.stringify({ item: new ItemInstance("coal", amount), insert });
+      transfer(instance, instance, menu, action, vault, "Vault");
+    }
+    for (const amount of [-1, 0.5, NaN]) move(amount, true);
+    expect(instance.inventory.getCountById("coal")).toBe(4);
+    expect(vault.getCountById("coal")).toBe(0);
+    move(4, true);
+    move(2, true);
+    expect(instance.inventory.getCountById("coal")).toBe(2);
+    expect(vault.getCountById("coal")).toBe(2);
+    move(4, false);
+    move(4, false);
+    expect(instance.inventory.getCountById("coal")).toBe(4);
+    expect(vault.getCountById("coal")).toBe(0);
+  });
+});
+
+test("repeated hits share XP by total damage and exclude bystanders", async () => {
+  const alice = await play("Alice");
+  const bob = await play("Bob");
+  const observer = await play("Observer");
+  world.run(() => {
+    const { damagers } = alice.instance;
+    damagers.addDamage(alice.instance, 1);
+    damagers.addDamage(bob.instance, 6);
+    damagers.addDamage(alice.instance, 1);
+    damagers.distributeXp(80);
+    expect(alice.instance.xp).toBe(20);
+    expect(bob.instance.xp).toBe(60);
+    expect(observer.instance.xp).toBe(0);
+  });
+});
+
+test("a founder can invite a player with a guild stone and unlock shared perks", async () => {
+  const { instance: owner } = await play("Founder");
+  const { instance: member } = await play("Member");
+  await world.run(async () => {
+    const clearing = getLocations().clearing;
+    const menhir = Array.from(clearing.entities).find(entity => entity.definitionId === "menhir")!;
+    expect(menhir).toBeDefined();
+    function carve(player: typeof owner, stone: ItemInstance) {
+      getLocations()[player.location].exit(player);
+      clearing.enter(player);
+      player.inventory.add(stone, true);
+      const stored = player.inventory.getById(stone.definitionId)!;
+      const { ability, source } = player.getAbilities().find(entry => entry.source === stored)!;
+      player.activateAbility(ability, [menhir], source);
+      expect(player.inventory.getCountById(stone.definitionId)).toBe(0);
+    }
+    carve(owner, new ItemInstance("carvingStone", 1));
+    await new Promise<void>(resolve => setImmediate(resolve));
+    const guild = (await Guild.fromId(owner.guildId!))!;
+    expect(guild.owner).toEqual(owner._id);
+    expect(guild.members).toEqual([owner._id]);
+    carve(member, new ItemInstance("guildStone", 1, undefined, guild._id, guild.name));
+    await new Promise<void>(resolve => setImmediate(resolve));
+    const joined = (await Guild.fromId(guild._id))!;
+    expect(joined.members).toEqual([owner._id, member._id]);
+    expect(member.guildId).toEqual(guild._id);
+    expect(joined.getPerks().shopDiscount).toBe(0);
+    joined.level = 3;
+    expect(joined.getPerks().shopDiscount).toBeCloseTo(0.1);
+    expect(joined.getPerks().guildStorageCapacity).toBe(250);
+  });
+});
+
+test("a failed instance write reaches the save drain and a retry persists the player", async () => {
+  const { instance } = await play("Writer");
+  await world.run(async () => {
+    const { jest } = await import("@jest/globals");
+    const { savePlayer } = await import("lib/utils");
+    await drainPlayerSaves();
+    const collections = getCollectionManager(await getWorldDb());
+    const players = collections.getCollection(CollectionId.PlayerInstances);
+    const failure = new Error("instance write failed");
+    const write = jest.spyOn(players, "upsert").mockRejectedValueOnce(failure);
+    const log = jest.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      instance.inventory.add(new ItemInstance("coal", 3), true);
+      savePlayer(instance);
+      await expect(drainPlayerSaves()).rejects.toMatchObject({ errors: [failure] });
+      expect(log).toHaveBeenCalledWith(failure);
+      savePlayer(instance);
+      await drainPlayerSaves();
+      expect(write).toHaveBeenCalledTimes(2);
+      const stored = await players.get(instance._id);
+      expect(stored!.inventory.items.find(item => item.definitionId === "coal")?.amount).toBe(3);
+    } finally {
+      write.mockRestore();
+      log.mockRestore();
+    }
+  });
+});

@@ -358,7 +358,9 @@ export class PlayerInstance extends CreatureInstance {
       source.canActAt.setTime(source.lastActedAt.getTime() + cooldown * 1000);
 
       if (items[source.definitionId].tags.includes(ItemTag.Consumable)) {
-        this.inventory.remove(new ItemInstance(source.definitionId, 1));
+        this.inventory.remove(
+          new ItemInstance(source.definitionId, 1, source.reforge, source.guildId, source.guildName)
+        );
       }
     }
 
