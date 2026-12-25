@@ -1,4 +1,4 @@
-import { sendGameCommand } from "lib/socket";
+import { useGameCommand } from "lib/socket";
 import type { PlayerView as PlayerInstance } from "@rmud3/sdk";
 import type { Interaction } from "@rmud3/sdk";
 
@@ -12,6 +12,7 @@ export default function ReforgeMenu({
   interaction: Interaction;
   self: PlayerInstance;
 }) {
+  const sendGameCommand = useGameCommand();
   const inventory = self.craftingInventory;
 
   return (

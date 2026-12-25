@@ -28,7 +28,8 @@ export type EntityDefinition = {
     entity: EntityInstance,
     player: PlayerInstance,
     interaction: Interaction | undefined,
-    action: any
+    action: any,
+    guard?: () => GameCommandFailure | undefined
   ) => Promise<InteractionResult>;
   canInteract?: (entity: EntityInstance, player: PlayerInstance) => boolean;
 };
@@ -140,4 +141,5 @@ export type Interaction = {
   title?: string;
   recipes?: Recipe[];
   inventory?: Inventory;
+  guildStorageId?: ObjectId;
 };

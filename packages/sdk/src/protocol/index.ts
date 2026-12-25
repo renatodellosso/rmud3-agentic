@@ -1,9 +1,10 @@
 export * from "./views";
+export * from "./commands";
 import type { GameState, PlayerSave, ItemReference, Transfer, Difficulty } from "./views";
 
 export type GameCommandFailure = {
   success: false;
-  code: "UNAUTHENTICATED" | "NO_PLAYER" | "NOT_OWNER" | "INVALID_ARGUMENT" | "DEAD" | "INVALID_EXIT" | "UNKNOWN_ABILITY" | "COOLDOWN" | "INVALID_TARGET" | "ABILITY_FAILED" | "NOT_FOUND" | "FORBIDDEN" | "ALREADY_OPEN" | "NOT_OPEN" | "STALE_INTERACTION" | "INVALID_ACTION" | "MISSING_INPUT" | "NO_SPACE" | "ITEM_NOT_FOUND" | "CANNOT_EQUIP" | "NOTHING_TO_LOOT" | "INVALID_MESSAGE" | "INTERNAL_ERROR";
+  code: "STALE_STATE" | "EXPIRED" | "ID_CONFLICT" | "BUSY" | "RATE_LIMITED" | "OUTCOME_UNKNOWN" | "UNAUTHENTICATED" | "NO_PLAYER" | "NOT_OWNER" | "INVALID_ARGUMENT" | "DEAD" | "INVALID_EXIT" | "UNKNOWN_ABILITY" | "COOLDOWN" | "INVALID_TARGET" | "ABILITY_FAILED" | "NOT_FOUND" | "FORBIDDEN" | "ALREADY_OPEN" | "NOT_OPEN" | "STALE_INTERACTION" | "INVALID_ACTION" | "MISSING_INPUT" | "NO_SPACE" | "ITEM_NOT_FOUND" | "CANNOT_EQUIP" | "NOTHING_TO_LOOT" | "INVALID_MESSAGE" | "INTERNAL_ERROR";
   message: string;
 };
 
@@ -73,4 +74,30 @@ export interface AccountEvents {
   deleteSave: (progressId: string) => void;
 }
 
-export type ClientEvents = AccountEvents & GameEvents & { ping: (done: () => void) => void };
+export type Mutation = Exclude<GameCommand, "requestGameState">;
+export type Intent = {
+  [K in Mutation]: { event: K; args: GameCommandArgs[K] }
+}[Mutation];
+
+export type CommandKey = { worldRunId: string; commandId: string };
+export type PreparedCommand = CommandKey & {
+  selectionId: string;
+  observedRevision: number;
+  expiresAt: number;
+  origin: string;
+  dungeonEpoch: number;
+  guard: string;
+  intent: Intent;
+};
+
+export type Receipt =
+  | { status: "pending" | "unknown" }
+  | { status: "applied" | "rejected"; result: GameCommandResult };
+
+export interface CommandEvents {
+  execute: (packet: PreparedCommand, ack: GameAck) => void;
+  receipt: (key: CommandKey, ack: (receipt: Receipt) => void) => void;
+  requestGameState: (ack: GameAck) => void;
+}
+
+export type ClientEvents = AccountEvents & CommandEvents & { ping: (done: () => void) => void };

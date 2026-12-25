@@ -156,9 +156,20 @@ export function updateGameState(socket: TypedSocket) {
 
 async function sendGameState(socket: TypedSocket) {
   const revision = socket.data.revision = (socket.data.revision ?? 0) + 1;
+  const selectionId = socket.data.selectionId;
   const gameState = await getGameState(socket);
-  if (socket.handshake.auth.protocol === 1) {
-    socket.emit("snapshot", projectState(gameState, revision));
+  if (!socket.connected || selectionId !== socket.data.selectionId) return;
+  if (socket.handshake.auth.protocol === 2) {
+    const state = projectState(gameState, revision, selectionId!);
+    const observations = socket.data.observations ??= new Map();
+    // Bind command expectations to what this connection actually saw. Keep
+    // only decision context, never the inventory, messages or full map.
+    observations.set(revision, {
+      selectionId: state.selectionId, issuedAt: state.issuedAt, origin: state.location.id,
+      dungeonEpoch: state.dungeonEpoch, guards: state.guards,
+    });
+    if (observations.size > 128) observations.delete(observations.keys().next().value);
+    socket.emit("snapshot", state);
   } else {
     socket.emit("setGameState", EJSON.stringify(gameState));
   }

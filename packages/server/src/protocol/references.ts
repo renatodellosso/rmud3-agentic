@@ -1,3 +1,4 @@
+import { identity } from "./guards";
 import type { AbilityWithSource } from "@rmud3/core/types/Ability";
 import { getAbilitySourceName } from "@rmud3/core/types/Ability";
 import type { ItemInstance } from "@rmud3/core/types/item";
@@ -11,7 +12,7 @@ export function itemRef(item: ItemInstance) {
 }
 
 export function abilityRef({ ability, source }: AbilityWithSource) {
-  return JSON.stringify([ability.name, getAbilitySourceName(source), source.definitionId]);
+  return JSON.stringify([ability.name, getAbilitySourceName(source), source.definitionId, identity(source)]);
 }
 
 function ref(value: unknown) {
@@ -20,23 +21,19 @@ function ref(value: unknown) {
 }
 
 // Resolve references against current, authoritative stacks. Keep BSON and
-// legacy handler arguments behind the server boundary during the transition.
+// internal handler arguments behind the server boundary.
 export function resolveCommand(socket: TypedSocket, event: GameCommand, args: unknown[]) {
   const [first, second] = args;
   const { instance } = getPlayer(socket);
-  if (event === "activateAbility") {
-    if (args.length !== 2 || !Array.isArray(second)) return;
-    const match = instance.getAbilities().find(entry => abilityRef(entry) === first);
-    if (!match) return;
-    return [first, getAbilitySourceName(match.source), second];
-  }
+  if (event === "interact" && typeof first !== "string") return;
+  if (event === "interact" && args.length !== 2) return;
   if (event === "equip" || event === "unequip" || event === "dropItem") {
     const items = event === "unequip" ? instance.equipment.items : instance.inventory.getItems();
     const stored = items.find(item => itemRef(item) === ref(first));
     if (!stored) return;
     if (event === "dropItem") {
       if (args.length !== 2 || !Number.isSafeInteger(second) || Number(second) < 1) return;
-      return [EJSON.stringify({ ...stored, amount: second })];
+      return [{ ...stored, amount: second }];
     }
     return args.length === 1 ? [stored] : undefined;
   }
@@ -50,7 +47,7 @@ export function resolveCommand(socket: TypedSocket, event: GameCommand, args: un
       const id = ref(second.item);
       const inventory = second.insert ? instance.inventory : menu.inventory;
       const item = inventory.getItems().find(entry => itemRef(entry) === id);
-      if (!item) return;
+      if (!item || Number(second.amount) > item.amount) return;
       return [first, EJSON.stringify({ item: { ...item, amount: second.amount }, insert: second.insert })];
     }
   }

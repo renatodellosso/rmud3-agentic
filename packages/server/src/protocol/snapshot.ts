@@ -22,6 +22,7 @@ import statusEffects from "@rmud3/core/gamedata/statusEffects";
 import reforges from "@rmud3/core/gamedata/Reforges";
 import AbilityScore from "@rmud3/core/types/AbilityScore";
 import { REFORGE_COST } from "@rmud3/core/gamedata/interactions/reforgeInteraction";
+import { guardsFor, guildVersion, runId } from "./guards";
 import { itemRef, abilityRef } from "./references";
 
 function targetId(target: Targetable) {
@@ -30,7 +31,7 @@ function targetId(target: Targetable) {
 
 // Only client-visible fields go on the wire. Never serialize a whole character,
 // session, guild or room and then attempt to strip private data.
-export function projectState(state: DomainState, revision: number): GameState {
+export function projectState(state: DomainState, revision: number, selectionId: string): GameState {
   const { self, progress, location, map, guild } = state;
   const crafting = self.getCraftingInventory();
   const currency = new ItemInstance("money", 1).getName();
@@ -115,7 +116,8 @@ export function projectState(state: DomainState, revision: number): GameState {
   }
 
   return {
-    version: 1, revision, serverTime: gameNow(), dungeonEpoch: currentWorld().dungeonEpoch,
+    version: 2, revision, selectionId, worldRunId: runId(), issuedAt: Date.now(),
+    guards: { ...guardsFor(self, state.interactions), guild: guildVersion(guild) }, serverTime: gameNow(), dungeonEpoch: currentWorld().dungeonEpoch,
     self: {
       _id: self._id.toString(), name: self.name, saveName: self.saveName, location: self.location,
       difficulty: self.difficulty, health: self.health, maxHealth: self.getMaxHealth(),

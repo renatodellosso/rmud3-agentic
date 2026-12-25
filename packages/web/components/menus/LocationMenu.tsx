@@ -1,8 +1,9 @@
-import { sendGameCommand } from "lib/socket";
+import { useGameCommand } from "lib/socket";
 import type { GameState } from "@rmud3/sdk";
 import { MapWithControls } from "./MapMenu";
 
 export default function LocationMenu({ gameState }: { gameState: GameState }) {
+  const sendGameCommand = useGameCommand();
   return (
     <div className="border w-1/6 flex flex-col justify-between">
       <div className="flex flex-col gap-2 overflow-y-scroll">

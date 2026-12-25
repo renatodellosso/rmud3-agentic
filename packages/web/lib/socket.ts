@@ -1,4 +1,5 @@
-import { createClient, type GameCommand, type GameCommandArgs } from "@rmud3/sdk";
+import { createContext, useContext } from "react";
+import { CommandOutcomeUnknown, createClient, type GameState, type Mutation, type GameCommandArgs } from "@rmud3/sdk";
 
 // Browser policy (storage, UI errors and a shared connection) belongs here.
 // A controller can independently call createClient({ url }).
@@ -14,17 +15,41 @@ export function onGameCommandError(listener: (message: string) => void) {
   return () => { errorListeners.delete(listener); };
 }
 
-// A lost acknowledgment leaves the outcome unknown. Never replay an action
-// automatically: a purchase or attack may already have taken effect.
-export async function sendGameCommand<K extends GameCommand>(
-  event: K, ...args: GameCommandArgs[K]
+export const DecisionState = createContext<GameState | undefined>(undefined);
+
+// Bind click handlers to the render that displayed the menu or target. A
+// subsequent network packet must not silently change the user's decision.
+export function useGameCommand() {
+  const state = useContext(DecisionState);
+  return <K extends Mutation>(event: K, ...args: GameCommandArgs[K]) =>
+    sendFrom(state, event, ...args);
+}
+
+export async function sendFrom<K extends Mutation>(
+  state: GameState | undefined, event: K, ...args: GameCommandArgs[K]
 ) {
+  const report = (message: string) => errorListeners.forEach(listener => listener(message));
   try {
-    const result = await client.command(event, ...args);
-    if (!result.success) errorListeners.forEach(report => report(result.message));
+    const result = state
+      ? await client.submit(client.prepare(state, event, ...args))
+      : await client.command(event, ...args);
+    if (!result.success) {
+      if (result.code === "EXPIRED" || result.code === "STALE_STATE") {
+        await client.observe().catch(() => undefined);
+      }
+      report(result.message);
+    }
     return result;
-  } catch {
-    errorListeners.forEach(report => report("No response from the server. Check your game state before trying again."));
+  } catch (error) {
+    if (error instanceof CommandOutcomeUnknown && error.key && client.connected) {
+      const receipt = await client.outcome(error.key).catch(() => undefined);
+      await client.observe().catch(() => undefined);
+      if (receipt && "result" in receipt) {
+        if (!receipt.result.success) report(receipt.result.message);
+        return receipt.result;
+      }
+    }
+    report("No confirmation. Check your game state before trying again.");
     return undefined;
   }
 }

@@ -22,12 +22,12 @@ export interface ServerToClientEvents {
 export interface GameCommandArgs {
   requestGameState: [];
   move: [newLocationId: LocationId];
-  activateAbility: [abilityName: string, sourceName: string, targetIds: string[]];
+  activateAbility: [abilityId: string, targetIds: string[]];
   startInteraction: [entityId: string];
   interact: [entityId: string, action: string | number];
   equip: [item: ItemInstance];
   unequip: [item: ItemInstance];
-  dropItem: [item: SerializedEJSON<ItemInstance>];
+  dropItem: [item: ItemInstance];
   kickGuildMember: [guildId: string, memberId: string];
   chat: [message: string];
   quickLoot: [];
@@ -41,7 +41,7 @@ type GameEvents = {
   [K in GameCommand]: (...args: [...GameCommandArgs[K], ack?: GameAck]) => void;
 };
 
-export interface ClientToServerEvents extends GameEvents {
+export interface ClientToServerEvents extends GameEvents, Omit<import("@rmud3/sdk/protocol").CommandEvents, "requestGameState"> {
   hello: () => void;
   ping: (callback: () => void) => void;
   signIn: (
@@ -81,6 +81,9 @@ export interface InterServerEvents {
 }
 
 export interface SocketData {
+  observations?: Map<number, Pick<import("@rmud3/sdk/protocol").GameState,
+    "selectionId" | "issuedAt" | "dungeonEpoch" | "guards"> & { origin: string }>;
   revision?: number;
+  selectionId?: string;
   session: Session | undefined;
 }

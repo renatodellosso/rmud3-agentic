@@ -184,7 +184,17 @@ export interface ClientGuild {
   };
 }
 export interface GameState {
-  version: 1;
+  version: 2;
+  worldRunId: string;
+  selectionId: string;
+  issuedAt: number;
+  guards: {
+    bag: string;
+    gear: string;
+    loot: string;
+    menus: Record<string, string>;
+    guild: string;
+  };
   revision: number;
   serverTime: number;
   dungeonEpoch: number;

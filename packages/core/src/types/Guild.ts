@@ -1,6 +1,6 @@
 import { ObjectId } from "bson";
 import { restoreFieldsAndMethods } from "../utils";
-import { getStorage } from "../worldState";
+import { currentWorld, getStorage } from "../worldState";
 import { PlayerInstance } from "./entities/player";
 import Inventory, { DirectInventory } from "./Inventory";
 
@@ -22,6 +22,23 @@ export default class Guild {
     this.members = members;
 
     this.storage.maxWeight = this.getPerks().guildStorageCapacity;
+  }
+
+  // Keep read/check/write together across storage awaits in a single world.
+  static async exclusive<T>(id: ObjectId, action: () => Promise<T>): Promise<T> {
+    const locks = currentWorld().guildWrites;
+    const key = id.toString();
+    const previous = locks.get(key);
+    let release!: () => void;
+    const pending = new Promise<void>(done => { release = done; });
+    locks.set(key, pending);
+    try {
+      if (previous) await previous;
+      return await action();
+    } finally {
+      if (locks.get(key) === pending) locks.delete(key);
+      release();
+    }
   }
 
   static async fromId(id: ObjectId): Promise<Guild | undefined> {
@@ -51,7 +68,7 @@ export default class Guild {
       xpForNextLevel = xpForNextGuildLevel(this.level);
     }
 
-    Guild.upsert(this);
+    return Guild.upsert(this);
   }
 
   getPerks(): GuildPerks {

@@ -28,20 +28,25 @@ export default function craftingInteraction(
         title,
         recipes: recipes.getAllowedRecipes(player),
       });
-    } else interaction.recipes = recipes.getAllowedRecipes(player); // Always keep recipes updated
+    }
 
     if (action === "exit") return Promise.resolve(undefined); // Close the interaction
 
     if (typeof action !== "number" || !Number.isSafeInteger(action)) return Promise.resolve(failure("INVALID_ACTION"));
 
-    if (action < 0 || action >= recipes.getAllowedRecipes(player).length) {
+    const available = recipes.getAllowedRecipes(player);
+    if (action < 0 || action >= available.length) {
       return Promise.resolve(failure("INVALID_ACTION")); // Invalid action index
     }
 
-    const recipe = recipes.getAllowedRecipes(player)[action];
-    if (!recipe) {
-      return Promise.resolve(failure("INVALID_ACTION")); // No recipe found for the action
+    const recipe = available[action];
+    const displayed = interaction.recipes?.[action];
+    if (!displayed || !recipe || displayed.getInputText() !== recipe.getInputText() ||
+        displayed.getOutputText() !== recipe.getOutputText() ||
+        JSON.stringify(displayed.input) !== JSON.stringify(recipe.input)) {
+      return Promise.resolve(failure("STALE_STATE"));
     }
+    interaction.recipes = available;
 
     if (recipe.isAllowToCraft && !recipe.isAllowToCraft(player)) {
       getIo().sendMsgToPlayer(

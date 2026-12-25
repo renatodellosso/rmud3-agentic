@@ -1,3 +1,4 @@
+import { ledger } from "./protocol/dispatch";
 import { randomUUID } from "node:crypto";
 import { createGameWorld } from "./world";
 import { createServer, Server } from "http";
@@ -128,7 +129,11 @@ export function createGameServer(options: GameServerOptions = {}) {
     await world.run(shutdown);
   }
 
-  return { world, start, stop: () => stopping ??= stopAfterStart() };
+  return {
+    world, start,
+    commandStats: () => world.run(() => ledger().stats),
+    stop: () => stopping ??= stopAfterStart(),
+  };
 }
 
 export { createGameWorld } from "./world";

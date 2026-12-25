@@ -1,3 +1,5 @@
+import { commandGuard, commandLifetimeMs } from "./protocol";
+import type { CommandKey, Intent, Mutation, PreparedCommand, Receipt } from "./protocol";
 import { createTransport, type Transport } from "./transport/socketIo";
 import type {
   GameState, GameCommand, GameCommandArgs, GameCommandResult, PlayerSave,
@@ -6,7 +8,7 @@ import type {
 
 export type ClientOptions = { url?: string; timeoutMs?: number; autoConnect?: boolean };
 export class CommandOutcomeUnknown extends Error {
-  constructor(readonly command: GameCommand) {
+  constructor(readonly command: GameCommand, readonly key: CommandKey) {
     super("No confirmation for " + command + ". Check the game state before trying again.");
     this.name = "CommandOutcomeUnknown";
   }
@@ -27,7 +29,7 @@ export class GameClient {
     this.transport = transport;
     this.timeout = options.timeoutMs ?? 5000;
     transport.on("snapshot", state => {
-      if (state.version !== 1 || (this.latest && state.revision <= this.latest.revision)) return;
+      if (state.version !== 2 || (this.latest && state.revision <= this.latest.revision)) return;
       this.latest = state;
       this.snapshots.forEach(notify => notify(state));
     });
@@ -35,6 +37,11 @@ export class GameClient {
       this.generation++;
       this.latest = undefined;
       this.restoring = this.active;
+      if (Array.isArray(transport.sendBuffer)) {
+        transport.sendBuffer = transport.sendBuffer.filter(
+          packet => !Array.isArray(packet.data) || packet.data[0] !== "execute"
+        );
+      }
     });
     transport.on("connect", () => {
       if (!this.restoring || !this.session) return;
@@ -139,16 +146,48 @@ export class GameClient {
     return this.latest;
   }
 
+  // Retain the snapshot used for the decision, even if the client receives
+  // another snapshot while a controller is thinking.
+  prepare<K extends Mutation>(state: GameState, event: K, ...args: GameCommandArgs[K]): PreparedCommand {
+    const expiresAt = state.issuedAt + commandLifetimeMs;
+    const random = crypto.getRandomValues(new Uint32Array(4));
+    const commandId = expiresAt + ":" + Array.from(random, n => n.toString(16).padStart(8, "0")).join("");
+    const intent = structuredClone({ event, args }) as Intent;
+    return {
+      commandId, expiresAt, worldRunId: state.worldRunId, selectionId: state.selectionId,
+      observedRevision: state.revision, origin: state.location.id, dungeonEpoch: state.dungeonEpoch,
+      guard: commandGuard(state.guards, intent), intent,
+    };
+  }
+
+  async outcome(key: CommandKey): Promise<Receipt> {
+    if (!this.connected || this.restoring) throw new Error("Wait for session restoration before querying receipts");
+    return this.transport.timeout(this.timeout).emitWithAck("receipt", {
+      worldRunId: key.worldRunId, commandId: key.commandId,
+    });
+  }
+
+  async submit(packet: PreparedCommand): Promise<GameCommandResult> {
+    if (!this.connected || this.restoring) throw new Error("Client is disconnected or restoring its state");
+    const { worldRunId, commandId } = packet;
+    try {
+      const result = await this.transport.timeout(this.timeout).emitWithAck("execute", packet);
+      if (result.success || result.code !== "OUTCOME_UNKNOWN") return result;
+    } catch {
+      // Never retry a mutation automatically. Its effect may already be visible.
+    }
+    throw new CommandOutcomeUnknown(packet.intent.event, { worldRunId, commandId });
+  }
+
   async command<K extends GameCommand>(event: K, ...args: GameCommandArgs[K]): Promise<GameCommandResult> {
     if (!this.connected || (this.restoring && event !== "requestGameState")) {
       throw new Error("Client is disconnected or restoring its state");
     }
-    try {
-      return await this.transport.timeout(this.timeout).emitWithAck(event as GameCommand, ...args);
-    } catch {
-      // Timeout and disconnect do not prove a mutation failed. Do not replay it.
-      throw new CommandOutcomeUnknown(event);
+    if (event === "requestGameState") {
+      return this.transport.timeout(this.timeout).emitWithAck("requestGameState");
     }
+    if (!this.latest) throw new Error("Observe the selected character before acting");
+    return this.submit(this.prepare(this.latest, event as Mutation, ...args as GameCommandArgs[Mutation]));
   }
 }
 

@@ -7,7 +7,7 @@ export function createTransport(url?: string): Transport {
   return io(url, {
     autoConnect: false,
     forceNew: true,
-    auth: { protocol: 1 },
+    auth: { protocol: 2 },
     retries: undefined,
   });
 }

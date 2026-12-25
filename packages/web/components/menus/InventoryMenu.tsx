@@ -3,7 +3,7 @@
 import type { PlayerView as PlayerInstance } from "@rmud3/sdk";
 import ItemTooltip from "../ItemTooltip";
 import type { ItemView as ItemInstance } from "@rmud3/sdk";
-import { sendGameCommand } from "lib/socket";
+import { useGameCommand } from "lib/socket";
 
 import { useState } from "react";
 
@@ -20,6 +20,7 @@ function ItemEntry({
   setError: (error: string) => void;
   canInteract: boolean;
 }) {
+  const sendGameCommand = useGameCommand();
   const [amount, setAmount] = useState(item.amount);
 
   function setValidAmount(amount: number) {
@@ -136,6 +137,7 @@ function InventoryTable({
 }
 
 export default function InventoryMenu({ self }: { self: PlayerInstance }) {
+  const sendGameCommand = useGameCommand();
   function unequip(item: ItemInstance) {
     sendGameCommand("unequip", { ref: item.ref });
   }

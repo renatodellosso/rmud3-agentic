@@ -1,6 +1,6 @@
 import type { Interaction } from "@rmud3/sdk";
 import type { Inventory } from "@rmud3/sdk";
-import { sendGameCommand } from "lib/socket";
+import { useGameCommand } from "lib/socket";
 
 import ItemTooltip from "../ItemTooltip";
 import type { ItemView as ItemInstance } from "@rmud3/sdk";
@@ -19,6 +19,7 @@ export default function CraftingMenu({
   interaction: Interaction;
   self: PlayerInstance;
 }) {
+  const sendGameCommand = useGameCommand();
   const [sortBy, setSortBy] = useState<
     "output name" | "input name" | "craftability"
   >("craftability");

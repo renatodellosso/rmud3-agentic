@@ -1,5 +1,12 @@
 // Codes are stable for clients. Messages can be shown directly to players.
 const errors = {
+  STALE_STATE: "The game has changed. Observe again before acting.",
+  EXPIRED: "This command has expired.",
+  ID_CONFLICT: "This command ID was already used for another action.",
+  BUSY: "Another action is in progress.",
+  RATE_LIMITED: "Too many requests. Please wait.",
+  OUTCOME_UNKNOWN: "The outcome is unknown. Check the game state.",
+
   UNAUTHENTICATED: "Sign in to play.",
   NO_PLAYER: "Select a character first.",
   NOT_OWNER: "This connection no longer controls this character.",

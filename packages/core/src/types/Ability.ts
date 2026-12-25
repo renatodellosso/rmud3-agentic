@@ -1,3 +1,5 @@
+import type Guild from "./Guild";
+import type { ObjectId } from "bson";
 import items from "../gamedata/items";
 import { CreatureInstance } from "./entities/creature";
 import { ItemInstance } from "./item";
@@ -13,7 +15,15 @@ export type AbilitySource =
   | CreatureInstance
   | StatusEffectInstance;
 
+// Membership abilities need an authoritative guild read before spending
+// their source. The dispatcher holds the guild lock through persistence.
+export interface MembershipChange {
+  guild?: Guild;
+  changed?: Guild;
+}
+
 type Ability = {
+  guildToJoin?: ObjectId;
   name: string;
   getDescription: OptionalFunc<string, [CreatureInstance, AbilitySource]>;
   /**
@@ -31,7 +41,8 @@ type Ability = {
   activate: (
     creature: CreatureInstance,
     targets: Targetable[],
-    source: AbilitySource
+    source: AbilitySource,
+    membership?: MembershipChange
   ) => boolean;
 };
 

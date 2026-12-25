@@ -1,5 +1,5 @@
 
-import { sendGameCommand } from "lib/socket";
+import { useGameCommand } from "lib/socket";
 import type { PlayerView as PlayerInstance } from "@rmud3/sdk";
 import type { GuildMember, ClientGuild } from "@rmud3/sdk";
 
@@ -14,6 +14,7 @@ function MemberEntry({
   selfId: string;
   guildId: string;
 }) {
+  const sendGameCommand = useGameCommand();
   function kick() {
     if (
       !confirm(

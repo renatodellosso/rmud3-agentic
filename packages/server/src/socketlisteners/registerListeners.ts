@@ -41,7 +41,7 @@ function registerSocketListeners(socket: TypedSocket) {
 function acceptPacket(socket: TypedSocket, event: string, args: unknown[]) {
   const [first, second, third] = args;
   // Gameplay listeners perform their own checks so rejections can be acknowledged.
-  if (isGameCommand(event)) return true;
+  if (isGameCommand(event) || event === "execute" || event === "receipt") return true;
   const session = socket.data.session;
   if (session && getSessionManager().getSession(session._id) !== session) return false;
   if (session?.playerInstanceId && getSocket(session.playerInstanceId) !== socket) return false;

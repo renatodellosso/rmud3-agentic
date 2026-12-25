@@ -1,5 +1,5 @@
 import { jest, test, expect } from "@jest/globals";
-import { client, onGameCommandError, sendGameCommand } from "../lib/socket";
+import { client, onGameCommandError, sendFrom } from "../lib/socket";
 
 test("display rejections and stop notifying unmounted views", async () => {
   client.disconnect();
@@ -7,10 +7,10 @@ test("display rejections and stop notifying unmounted views", async () => {
   const command = jest.spyOn(client, "command").mockResolvedValue(result);
   const report = jest.fn();
   const dispose = onGameCommandError(report);
-  expect(await sendGameCommand("chat", "")).toEqual(result);
+  expect(await sendFrom(undefined, "chat", "")).toEqual(result);
   expect(command).toHaveBeenCalledWith("chat", "");
   dispose();
-  await sendGameCommand("chat", "");
+  await sendFrom(undefined, "chat", "");
   expect(report.mock.calls).toEqual([[result.message]]);
   command.mockRestore();
 });

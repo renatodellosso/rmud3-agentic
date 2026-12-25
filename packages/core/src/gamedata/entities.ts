@@ -6258,7 +6258,7 @@ const entities: Record<EntityId, EntityDefinition> = {
     canInteract(entity, player) {
       return player.guildId !== undefined;
     },
-    interact: async (entity, player, interaction, action) => {
+    interact: async (entity, player, interaction, action, guard) => {
       if (!interaction) {
         return {
           entityId: entity._id,
@@ -6283,6 +6283,11 @@ const entities: Record<EntityId, EntityDefinition> = {
 
       const guild = await Guild.fromId(player.guildId!);
       if (!guild) return failure("NOT_FOUND");
+      const denied = guard?.();
+      if (denied) return denied;
+      if (!player.guildId?.equals(guild._id) || !guild.members.some(id => id.equals(player._id))) {
+        return failure("FORBIDDEN");
+      }
 
       if (action === "getStone") {
         const added = player.inventory.add(
@@ -6300,7 +6305,7 @@ const entities: Record<EntityId, EntityDefinition> = {
 
       if (action === "leaveGuild") {
         guild.members.splice(
-          guild.members.findIndex((m) => m.equals(player._id))
+          guild.members.findIndex((m) => m.equals(player._id)), 1
         );
 
         if (guild.owner?.equals(player._id)) {
@@ -6334,10 +6339,13 @@ const entities: Record<EntityId, EntityDefinition> = {
   guildStorage: {
     name: "Hidden Chest",
     canInteract: (entity, player) => player.guildId !== undefined,
-    interact: async (entity, player, interaction, action) => {
+    interact: async (entity, player, interaction, action, guard) => {
       const guild = await player.getGuild();
 
-      if (!guild) {
+      const denied = guard?.();
+      if (denied) return denied;
+      if (!guild || !player.guildId?.equals(guild._id) ||
+          !guild.members.some(id => id.equals(player._id))) {
         getIo().sendMsgToPlayer(
           player._id.toString(),
           "You are not in a guild."
@@ -6346,6 +6354,14 @@ const entities: Record<EntityId, EntityDefinition> = {
       }
 
       guild.storage.maxWeight = guild.getPerks().guildStorageCapacity;
+
+      // This menu is an earlier read. Never debit a replacement stack using
+      // the quantity or identity of a previously observed guild balance.
+      if (interaction && action !== "exit" &&
+          (!interaction.guildStorageId?.equals(guild._id) ||
+           JSON.stringify(interaction.inventory?.getItems()) !== JSON.stringify(guild.storage.getItems()))) {
+        return failure("STALE_STATE");
+      }
 
       const result = inventoryInteraction(
         entity,
@@ -6357,7 +6373,8 @@ const entities: Record<EntityId, EntityDefinition> = {
       );
 
       if (result && "success" in result) return result;
-      await Guild.upsert(guild);
+      if (result) result.guildStorageId = guild._id;
+      if (interaction && result) await Guild.upsert(guild);
       return result;
     },
   },

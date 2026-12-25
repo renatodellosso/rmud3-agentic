@@ -19,7 +19,7 @@ import PrimaryActionBar from "@/components/menus/PrimaryActionBar";
 import HeaderBar from "@/components/HeaderBar";
 import Menu from "lib/types/Menu";
 import ChatMenu from "@/components/menus/ChatMenu";
-import { sendGameCommand } from "lib/socket";
+import { DecisionState, sendFrom } from "lib/socket";
 import type { ExitData } from "@rmud3/sdk";
 import useKeybind from "lib/hooks/useKeybind";
 
@@ -100,7 +100,7 @@ export default function Play() {
       }
 
       if (exit) {
-        sendGameCommand("move", exit.id);
+        sendFrom(gameState, "move", exit.id);
       }
     }
 
@@ -116,68 +116,70 @@ export default function Play() {
   }
 
   return (
-    <div className="h-screen w-screen overflow-hidden">
-      {gameState.self.health < 0.2 * gameState.self.maxHealth && (
-        <SnowOverlay
-          color="rgba(255, 0, 0, 0.5)"
-          disabledOnSingleCpuDevices={true}
-        />
-      )}
-      <HeaderBar gameState={gameState} toggleMenu={toggleMenu} />
-      <div className="flex h-11/12">
-        <PrimaryMenu gameState={gameState} />
-        {openMenus.includes(Menu.PlayerInfo) && (
-          <PlayerInfoMenu gameState={gameState} />
-        )}
-        {openMenus.includes(Menu.Combat) && (
-          <CombatMenu gameState={gameState} />
-        )}
-        {openMenus.includes(Menu.Location) && (
-          <LocationMenu gameState={gameState} />
-        )}
-        {openMenus.includes(Menu.Inventory) && (
-          <InventoryMenu self={gameState.self} />
-        )}
-        {openMenus.includes(Menu.Map) && (
-          <MapMenu
-            map={gameState.map}
-            currentLocation={gameState.self.location}
+    <DecisionState.Provider value={gameState}>
+      <div className="h-screen w-screen overflow-hidden">
+        {gameState.self.health < 0.2 * gameState.self.maxHealth && (
+          <SnowOverlay
+            color="rgba(255, 0, 0, 0.5)"
+            disabledOnSingleCpuDevices={true}
           />
         )}
-        {gameState.guild && openMenus.includes(Menu.Guild) && (
-          <GuildMenu self={gameState.self} guild={gameState.guild} />
-        )}
-        {openMenus.includes(Menu.Chat) && <ChatMenu gameState={gameState} />}
-        {gameState.interactions
-          .filter((i) => i.type !== "logOnly")
-          .map((interaction, index) =>
-            interaction.type === "crafting" ? (
-              <CraftingMenu
-                key={index}
-                inventory={gameState.self.craftingInventory}
-                interaction={interaction}
-                self={gameState.self}
-              />
-            ) : interaction.type === "container" ? (
-              <ContainerMenu
-                key={index}
-                interaction={interaction}
-                self={gameState.self}
-              />
-            ) : interaction.type === "reforge" ? (
-              <ReforgeMenu
-                key={index}
-                interaction={interaction}
-                self={gameState.self}
-              />
-            ) : (
-              <></>
-            )
+        <HeaderBar gameState={gameState} toggleMenu={toggleMenu} />
+        <div className="flex h-11/12">
+          <PrimaryMenu gameState={gameState} />
+          {openMenus.includes(Menu.PlayerInfo) && (
+            <PlayerInfoMenu gameState={gameState} />
           )}
+          {openMenus.includes(Menu.Combat) && (
+            <CombatMenu gameState={gameState} />
+          )}
+          {openMenus.includes(Menu.Location) && (
+            <LocationMenu gameState={gameState} />
+          )}
+          {openMenus.includes(Menu.Inventory) && (
+            <InventoryMenu self={gameState.self} />
+          )}
+          {openMenus.includes(Menu.Map) && (
+            <MapMenu
+              map={gameState.map}
+              currentLocation={gameState.self.location}
+            />
+          )}
+          {gameState.guild && openMenus.includes(Menu.Guild) && (
+            <GuildMenu self={gameState.self} guild={gameState.guild} />
+          )}
+          {openMenus.includes(Menu.Chat) && <ChatMenu gameState={gameState} />}
+          {gameState.interactions
+            .filter((i) => i.type !== "logOnly")
+            .map((interaction, index) =>
+              interaction.type === "crafting" ? (
+                <CraftingMenu
+                  key={index}
+                  inventory={gameState.self.craftingInventory}
+                  interaction={interaction}
+                  self={gameState.self}
+                />
+              ) : interaction.type === "container" ? (
+                <ContainerMenu
+                  key={index}
+                  interaction={interaction}
+                  self={gameState.self}
+                />
+              ) : interaction.type === "reforge" ? (
+                <ReforgeMenu
+                  key={index}
+                  interaction={interaction}
+                  self={gameState.self}
+                />
+              ) : (
+                <></>
+              )
+            )}
+        </div>
+        <div className="flex h-1/20">
+          <PrimaryActionBar gameState={gameState} className="w-full" />
+        </div>
       </div>
-      <div className="flex h-1/20">
-        <PrimaryActionBar gameState={gameState} className="w-full" />
-      </div>
-    </div>
+    </DecisionState.Provider>
   );
 }

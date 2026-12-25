@@ -8,6 +8,7 @@ import type { SingletonId } from "./utils";
 import type ClientFriendlyIo from "./ClientFriendlyIo";
 
 export class WorldState {
+  readonly guildWrites = new Map<string, Promise<void>>();
   locations = {} as Record<LocationId, Location>;
   readonly services = new Map<SingletonId, unknown>();
   readonly pendingSaves = new Set<Promise<void>>();

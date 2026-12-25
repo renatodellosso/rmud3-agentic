@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import getSessionManager from "../SessionManager";
 import { AsyncResource } from "node:async_hooks";
 import { scheduleGameTimeout } from "@rmud3/core/gameTimers";
@@ -40,6 +41,8 @@ export function startPlaySession(
     session.map = new LocationMap();
   }
 
+  socket.data.observations?.clear();
+  socket.data.selectionId = randomUUID();
   setSocket(instance._id, socket);
 
   const playerManager = getPlayerManager();
@@ -110,7 +113,7 @@ export default function registerSaveListeners(socket: TypedSocket) {
       .filter((save: PlayerSave | undefined) => save !== undefined);
 
     callback(
-      socket.handshake.auth.protocol === 1
+      socket.handshake.auth.protocol === 2
         ? JSON.stringify(saves.filter((save): save is PlayerSave => !!save).map(({ instance, progress }) => ({
             instance: { _id: instance._id.toString(), name: instance.name,
               saveName: instance.saveName, difficulty: instance.difficulty },

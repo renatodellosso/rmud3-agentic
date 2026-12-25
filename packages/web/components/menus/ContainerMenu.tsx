@@ -1,5 +1,5 @@
 import type { Interaction } from "@rmud3/sdk";
-import { sendGameCommand } from "lib/socket";
+import { useGameCommand } from "lib/socket";
 
 import type { ItemView as ItemInstance } from "@rmud3/sdk";
 import { useEffect, useState } from "react";
@@ -19,6 +19,7 @@ function ItemEntry({
   entityId: string;
   setError: (error: string) => void;
 }) {
+  const sendGameCommand = useGameCommand();
   const [amount, setAmount] = useState(item.amount);
 
   useEffect(() => {
@@ -79,6 +80,7 @@ export default function ContainerMenu({
   interaction: Interaction;
   self: PlayerInstance;
 }) {
+  const sendGameCommand = useGameCommand();
   const [error, setError] = useState("");
   const [viewPlayerInventory, setViewInventory] = useState(false);
 

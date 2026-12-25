@@ -19,7 +19,7 @@ import {
   EquipmentDefinition,
   ItemInstance,
 } from "../item";
-import Ability, { AbilitySource, AbilityWithSource } from "../Ability";
+import Ability, { type MembershipChange, AbilitySource, AbilityWithSource } from "../Ability";
 import items from "../../gamedata/items";
 import { ItemTag } from "../itemenums";
 import { EquipmentHotbar } from "../Hotbar";
@@ -238,7 +238,11 @@ export class PlayerInstance extends CreatureInstance {
     io.updateGameState(this._id.toString());
     savePlayer(this);
 
-    if (this.guildId) trackUpdate(this.getGuild().then((guild) => guild?.addXp(amount)));
+    const guildId = this.guildId;
+    if (guildId) trackUpdate(Guild.exclusive(guildId, async () => {
+      const guild = await Guild.fromId(guildId);
+      if (guild && this.guildId?.equals(guildId)) await guild.addXp(amount);
+    }));
   }
 
   levelUp() {
@@ -315,7 +319,8 @@ export class PlayerInstance extends CreatureInstance {
   activateAbility(
     ability: Ability,
     targets: Targetable[],
-    source: AbilitySource
+    source: AbilitySource,
+    membership?: MembershipChange
   ) {
     let cooldownPercent: number = 1;
 
@@ -328,7 +333,8 @@ export class PlayerInstance extends CreatureInstance {
     const wasAbilitySuccessful: boolean = ability.activate(
       this,
       targets,
-      source
+      source,
+      membership
     );
 
     if (!wasAbilitySuccessful) return false;

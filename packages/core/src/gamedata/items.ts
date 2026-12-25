@@ -1,3 +1,4 @@
+import { trackUpdate } from "../worldState";
 import { gameRandom } from "../gameRandom";
 import {
   ConsumableDefinition,
@@ -845,7 +846,7 @@ const items: Record<ItemId, ItemDefinition> = Object.freeze({
               getTargetCount: 1,
               canTarget: (creature, target) =>
                 "definitionId" in target && target.definitionId === "menhir",
-              activate: (creature, targets) => {
+              activate: (creature, targets, source, membership) => {
                 if ((creature as PlayerInstance).guildId) {
                   getIo().sendMsgToPlayer(
                     creature._id.toString(),
@@ -860,7 +861,8 @@ const items: Record<ItemId, ItemDefinition> = Object.freeze({
                 (creature as PlayerInstance).guildId = guild._id;
 
                 savePlayer(creature as PlayerInstance);
-                Guild.upsert(guild);
+                if (membership) membership.changed = guild;
+                else trackUpdate(Guild.upsert(guild));
 
                 getIo().sendMsgToPlayer(
                   creature._id.toString(),
@@ -886,13 +888,14 @@ const items: Record<ItemId, ItemDefinition> = Object.freeze({
         ? [
             {
               name: "Join Guild",
+              guildToJoin: item.guildId,
               getDescription:
                 "Carve your name under the guild's symbol on the menhir.",
               getCooldown: 10,
               getTargetCount: 1,
               canTarget: (creature, target) =>
                 "definitionId" in target && target.definitionId === "menhir",
-              activate: (creature, targets) => {
+              activate: (creature, targets, source, membership) => {
                 if ((creature as PlayerInstance).guildId) {
                   getIo().sendMsgToPlayer(
                     creature._id.toString(),
@@ -901,7 +904,7 @@ const items: Record<ItemId, ItemDefinition> = Object.freeze({
                   return false;
                 }
 
-                Guild.fromId((item as any).guildId).then((guild) => {
+                const join = (guild: Guild | undefined) => {
                   if (!guild) {
                     getIo().sendMsgToPlayer(
                       creature._id.toString(),
@@ -914,13 +917,26 @@ const items: Record<ItemId, ItemDefinition> = Object.freeze({
                   guild.members.push(creature._id);
                   if (!guild.owner) guild.owner = creature._id;
 
-                  Guild.upsert(guild);
+                  savePlayer(creature as PlayerInstance);
 
                   getIo().sendMsgToPlayer(
                     creature._id.toString(),
                     "You carve your name under the guild's symbol on the menhir, joining the guild."
                   );
-                });
+                  return true;
+                };
+                const guildId = item.guildId;
+                if (!guildId) return false;
+                if (membership) {
+                  if (!join(membership.guild)) return false;
+                  membership.changed = membership.guild;
+                } else {
+                  // Direct simulation callers have no socket command context.
+                  trackUpdate(Guild.exclusive(guildId, async () => {
+                    const guild = await Guild.fromId(guildId);
+                    if (!(creature as PlayerInstance).guildId && join(guild) && guild) await Guild.upsert(guild);
+                  }));
+                }
 
                 return true;
               },

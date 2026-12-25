@@ -1,8 +1,9 @@
-import { sendGameCommand } from "lib/socket";
+import { useGameCommand } from "lib/socket";
 import type { GameState } from "@rmud3/sdk";
 import { FormEvent, useState } from "react";
 
 export default function ChatMenu({ gameState }: { gameState: GameState }) {
+  const sendGameCommand = useGameCommand();
   const [message, setMessage] = useState("");
 
   const { chatMessages } = gameState;

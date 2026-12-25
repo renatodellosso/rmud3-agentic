@@ -1,6 +1,6 @@
 import type { GameState, Location, Targetable, Ability, AbilitySource, AbilityWithSource } from "@rmud3/sdk";
 import { CSSProperties, useEffect, useState } from "react";
-import { sendGameCommand } from "lib/socket";
+import { useGameCommand } from "lib/socket";
 import AbilityTooltip from "../AbilityTooltip";
 import StatusEffectList from "../StatusEffectList";
 import useKeybind from "lib/hooks/useKeybind";
@@ -67,6 +67,7 @@ function TargetEntry({
 }
 
 export default function CombatMenu({ gameState }: { gameState: GameState }) {
+  const sendGameCommand = useGameCommand();
   const [targets, setTargets] = useState<Targetable[]>([]);
   const [selectedAbility, setSelectedAbility] = useState<AbilityWithSource>();
   const [targetCount, setTargetCount] = useState<number>(1);
