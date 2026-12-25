@@ -1,4 +1,4 @@
-import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
@@ -15,9 +15,18 @@ export type AgentEntry = {
   allowGuildKick?: boolean;
 };
 
+export type FleetOptions = {
+  secret: string;
+  emailDomain?: string;
+  maxAgents?: number;
+  allowAccountTools?: boolean;
+  allowGuildKick?: boolean;
+};
+
 export type HttpMcpOptions = {
   gameUrl: string;
-  agents: AgentEntry[];
+  agents?: AgentEntry[];
+  fleet?: FleetOptions;
   host?: string;
   port?: number;
   idleTimeoutMs?: number;
@@ -55,20 +64,58 @@ async function readJsonBody(req: IncomingMessage): Promise<unknown> {
   return raw ? JSON.parse(raw) : undefined;
 }
 
+const agentIdPattern = /^[a-zA-Z0-9._-]{1,64}$/;
+
 export function createHttpMcpServer(options: HttpMcpOptions) {
   const idleTimeoutMs = options.idleTimeoutMs ?? 30 * 60_000;
-  const tokens = options.agents.map(agent => ({ agent, hash: digest(agent.token) }));
+  const tokens = (options.agents ?? []).map(agent => ({ agent, hash: digest(agent.token) }));
+  const fleet = options.fleet;
+  const fleetHash = fleet ? digest(fleet.secret) : undefined;
+  const fleetDomain = fleet?.emailDomain ?? "agents.local";
+  const fleetAgents = new Map<string, AgentEntry>();
   const sessions = new Map<string, AgentSession>();
   const activeAgentSession = new Map<string, string>();
 
-  function authenticate(req: IncomingMessage): AgentEntry | undefined {
+  function deriveFleetAgent(agentId: string): AgentEntry {
+    const existing = fleetAgents.get(agentId);
+    if (existing) return existing;
+    const tag = createHash("sha256").update(agentId).digest("hex").slice(0, 12);
+    const username = `agent_${tag}`;
+    const email = `${username}@${fleetDomain}`;
+    // Deterministic secret-keyed password so a replica keeps the same account across MCP restarts.
+    const password = createHmac("sha256", fleet!.secret).update(`pwd:${agentId}`).digest("hex").slice(0, 32);
+    const entry: AgentEntry = {
+      id: `fleet:${agentId}`,
+      token: fleet!.secret,
+      credentials: { autoProvision: true, email, username, password },
+      allowAccountTools: fleet!.allowAccountTools ?? false,
+      allowGuildKick: fleet!.allowGuildKick ?? true,
+    };
+    fleetAgents.set(agentId, entry);
+    return entry;
+  }
+
+  function authenticate(req: IncomingMessage):
+    | { ok: true; agent: AgentEntry }
+    | { ok: false; status: number; error: string } {
     const header = req.headers.authorization;
-    if (!header?.startsWith("Bearer ")) return undefined;
+    if (!header?.startsWith("Bearer ")) return { ok: false, status: 401, error: "Unauthorized" };
     const candidate = digest(header.slice(7));
     for (const entry of tokens) {
-      if (timingSafeEqual(entry.hash, candidate)) return entry.agent;
+      if (timingSafeEqual(entry.hash, candidate)) return { ok: true, agent: entry.agent };
     }
-    return undefined;
+    if (fleet && fleetHash && timingSafeEqual(fleetHash, candidate)) {
+      const rawId = req.headers["x-agent-id"];
+      const agentId = typeof rawId === "string" ? rawId.trim() : "";
+      if (!agentIdPattern.test(agentId)) {
+        return { ok: false, status: 400, error: "Missing or invalid X-Agent-Id header" };
+      }
+      if (!fleetAgents.has(agentId) && fleet.maxAgents !== undefined && fleetAgents.size >= fleet.maxAgents) {
+        return { ok: false, status: 429, error: "Fleet agent limit reached" };
+      }
+      return { ok: true, agent: deriveFleetAgent(agentId) };
+    }
+    return { ok: false, status: 401, error: "Unauthorized" };
   }
 
   async function closeSession(sessionId: string) {
@@ -77,6 +124,9 @@ export function createHttpMcpServer(options: HttpMcpOptions) {
     sessions.delete(sessionId);
     if (activeAgentSession.get(session.agentId) === sessionId) {
       activeAgentSession.delete(session.agentId);
+      if (session.agentId.startsWith("fleet:")) {
+        fleetAgents.delete(session.agentId.slice(6));
+      }
     }
     try {
       await session.transport.close();
@@ -104,10 +154,11 @@ export function createHttpMcpServer(options: HttpMcpOptions) {
       return sendJson(res, 404, { error: "Not found" });
     }
 
-    const agent = authenticate(req);
-    if (!agent) {
-      return sendJson(res, 401, { error: "Unauthorized" });
+    const auth = authenticate(req);
+    if (!auth.ok) {
+      return sendJson(res, auth.status, { error: auth.error });
     }
+    const agent = auth.agent;
 
     const sessionIdHeader = req.headers["mcp-session-id"];
     const sessionId = typeof sessionIdHeader === "string" ? sessionIdHeader : undefined;

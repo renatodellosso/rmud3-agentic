@@ -25,13 +25,18 @@ class McpHttpClient {
   sessionId?: string;
   private nextId = 1;
 
-  constructor(private readonly url: string, private readonly token: string) {}
+  constructor(
+    private readonly url: string,
+    private readonly token: string,
+    private readonly agentId?: string
+  ) {}
 
   private headers() {
     return {
       Authorization: `Bearer ${this.token}`,
       "Content-Type": "application/json",
       Accept: "application/json, text/event-stream",
+      ...(this.agentId ? { "X-Agent-Id": this.agentId } : {}),
       ...(this.sessionId ? { "mcp-session-id": this.sessionId } : {}),
     };
   }
@@ -75,14 +80,15 @@ class McpHttpClient {
   }
 }
 
-async function startMcp(gameUrl: string, agents: unknown[]) {
+async function startMcp(gameUrl: string, agents: unknown[], extraEnv: Record<string, string> = {}) {
   const child = spawn(process.execPath, ["packages/mcp/dist/main.js"], {
     env: {
       ...process.env,
       RMUD3_URL: gameUrl,
       RMUD3_MCP_HOST: "127.0.0.1",
       RMUD3_MCP_PORT: "0",
-      RMUD3_MCP_AGENTS: JSON.stringify(agents),
+      ...(agents.length ? { RMUD3_MCP_AGENTS: JSON.stringify(agents) } : {}),
+      ...extraEnv,
     },
     stdio: ["ignore", "pipe", "inherit"],
   });
@@ -254,6 +260,77 @@ test("shared HTTP MCP server enforces per-agent isolation and plays a full game 
   } finally {
     await alpha.close();
     await beta.close();
+    await mcp.stop();
+  }
+});
+
+test("fleet mode dynamically scales isolated agents from a shared secret and X-Agent-Id", async ({ game }) => {
+  const secret = "fleet-shared-secret";
+  const mcp = await startMcp(game.url, [], {
+    RMUD3_MCP_FLEET_SECRET: secret,
+    RMUD3_MCP_MAX_AGENTS: "2",
+  });
+  const r1 = new McpHttpClient(mcp.url, secret, "replica-1");
+  const r2 = new McpHttpClient(mcp.url, secret, "replica-2");
+  try {
+    // Missing or invalid X-Agent-Id is rejected
+    const missingId = await fetch(mcp.url, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${secret}`, "Content-Type": "application/json" },
+      body: "{}",
+    });
+    expect(missingId.status).toBe(400);
+
+    await r1.initialize();
+    await r2.initialize();
+
+    // Cross-replica session reuse is blocked
+    const hijack = await fetch(mcp.url, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${secret}`,
+        "X-Agent-Id": "replica-2",
+        "Content-Type": "application/json",
+        "mcp-session-id": r1.sessionId!,
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 99, method: "tools/list", params: {} }),
+    });
+    expect(hijack.status).toBe(403);
+
+    // Third replica exceeds RMUD3_MCP_MAX_AGENTS=2
+    const overflow = await fetch(mcp.url, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${secret}`,
+        "X-Agent-Id": "replica-3",
+        "Content-Type": "application/json",
+      },
+      body: "{}",
+    });
+    expect(overflow.status).toBe(429);
+
+    // Both replicas auto-provision distinct accounts and characters
+    const s1 = await r1.call("create_save", { saveName: "R1", difficulty: "Normal" });
+    const s2 = await r2.call("create_save", { saveName: "R2", difficulty: "Normal" });
+    expect(s1.isError).toBeFalsy();
+    expect(s2.isError).toBeFalsy();
+    expect(s1.structuredContent!.state.self._id).not.toBe(s2.structuredContent!.state.self._id);
+    expect(s1.structuredContent!.state.self.name).not.toBe(s2.structuredContent!.state.self.name);
+
+    // Closing replica-1 frees its slot for replica-3
+    await r1.close();
+    const r3 = new McpHttpClient(mcp.url, secret, "replica-3");
+    try {
+      await r3.initialize();
+      const s3 = await r3.call("create_save", { saveName: "R3", difficulty: "Normal" });
+      expect(s3.isError).toBeFalsy();
+      expect(await fetch(mcp.healthUrl).then(r => r.json())).toEqual({ ok: true, sessions: 2 });
+    } finally {
+      await r3.close();
+    }
+  } finally {
+    await r1.close();
+    await r2.close();
     await mcp.stop();
   }
 });

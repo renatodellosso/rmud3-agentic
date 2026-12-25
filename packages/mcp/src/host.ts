@@ -16,7 +16,8 @@ import { projectView, retryHintFor, summarizeState, type RetryHint, type ViewOpt
 
 export type AgentCredentials =
   | { email: string; password: string }
-  | { sessionId: string };
+  | { sessionId: string }
+  | { autoProvision: true; email: string; username: string; password: string };
 
 export type HostOptions = {
   url: string;
@@ -63,6 +64,7 @@ export class GameHost {
   private uncertain = false;
   private uncertainWorldRunId?: string;
   private authenticated = false;
+  private reattach = false;
   private readonly disposers: Array<() => void> = [];
   private disposed = false;
 
@@ -86,6 +88,7 @@ export class GameHost {
       this.client.on("connect", () => this.events.push({ type: "connect", at: Date.now() })),
       this.client.on("disconnect", () => {
         this.activeTurn = undefined;
+        if (this.authenticated) this.reattach = true;
         this.events.push({ type: "disconnect", at: Date.now() });
       }),
     );
@@ -107,23 +110,42 @@ export class GameHost {
     });
   }
 
+  private async authenticate() {
+    if (!this.credentials) return;
+    if ("sessionId" in this.credentials) {
+      const ok = await this.client.resume(this.credentials.sessionId);
+      if (!ok) throw new Error("Failed to resume configured session");
+    } else if ("autoProvision" in this.credentials) {
+      const existing = await this.client.signIn(this.credentials.email, this.credentials.password);
+      if (!existing) {
+        const created = await this.client.signUp(
+          this.credentials.email,
+          this.credentials.username,
+          this.credentials.password
+        );
+        if (!created.sessionId) {
+          throw new Error(created.error ?? "Failed to auto-provision agent account");
+        }
+      }
+    } else {
+      const token = await this.client.signIn(this.credentials.email, this.credentials.password);
+      if (!token) throw new Error("Failed to sign in with configured credentials");
+    }
+    this.authenticated = true;
+  }
+
   async ensureSession(selectConfiguredSave = true) {
     if (this.disposed) throw new Error("Game host has been disposed");
     await this.waitForConnect();
-    if (!this.authenticated && this.credentials) {
-      if ("sessionId" in this.credentials) {
-        const ok = await this.client.resume(this.credentials.sessionId);
-        if (!ok) throw new Error("Failed to resume configured session");
-      } else {
-        const token = await this.client.signIn(this.credentials.email, this.credentials.password);
-        if (!token) throw new Error("Failed to sign in with configured credentials");
-      }
-      this.authenticated = true;
+    if ((!this.authenticated || (this.reattach && this.credentials && "email" in this.credentials)) && this.credentials) {
+      await this.authenticate();
     }
-    if (selectConfiguredSave && this.saveId && !this.latestState) {
+    if (selectConfiguredSave && this.saveId && (!this.latestState || this.reattach)) {
       const state = await this.client.selectSave(this.saveId);
       this.latestState = state;
-      this.activeTurn = await this.control.controllerTurn();
+      this.reattach = false;
+    } else if (this.reattach && !this.saveId) {
+      this.reattach = false;
     }
   }
 
@@ -170,7 +192,16 @@ export class GameHost {
 
   async observe(options?: ViewOptions) {
     await this.ensureSession(true);
-    const turn = await this.control.controllerTurn();
+    let turn: ControllerTurn;
+    try {
+      turn = await this.control.controllerTurn();
+    } catch (error) {
+      if (!this.credentials || !("email" in this.credentials)) throw error;
+      this.authenticated = false;
+      this.reattach = true;
+      await this.ensureSession(true);
+      turn = await this.control.controllerTurn();
+    }
     this.activeTurn = turn;
     this.latestState = turn.state;
     const events = this.events.drain();

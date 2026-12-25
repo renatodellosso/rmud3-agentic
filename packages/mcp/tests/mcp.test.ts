@@ -239,6 +239,31 @@ describe("GameHost", () => {
       host.dispose();
     }
   });
+
+  test("re-authenticates and re-selects save after a session takeover disconnect", async () => {
+    const client = new MockClient();
+    client.selectSave.mockImplementation(async () => makeState({ revision: 1 }));
+    const host = new GameHost({
+      url: "http://127.0.0.1:0",
+      credentials: { email: "a@b.com", password: "pw" },
+      saveId: "prog-1",
+      client: client as unknown as GameClient,
+    });
+    try {
+      await host.observe();
+      expect(client.signIn).toHaveBeenCalledTimes(1);
+      expect(client.selectSave).toHaveBeenCalledTimes(1);
+
+      // Simulate an SDK bot kicking the MCP session off the character.
+      client.emit("disconnect");
+      await host.observe();
+      expect(client.signIn).toHaveBeenCalledTimes(2);
+      expect(client.selectSave).toHaveBeenCalledTimes(2);
+      expect(client.selectSave).toHaveBeenLastCalledWith("prog-1");
+    } finally {
+      host.dispose();
+    }
+  });
 });
 
 describe("MCP tool gating", () => {

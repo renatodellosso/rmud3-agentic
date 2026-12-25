@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
-const allowed = { core: [], sdk: [], mcp: ["sdk"], server: ["core", "sdk"], web: ["sdk"] };
+const allowed = { core: [], sdk: [], mcp: ["sdk"], agent: ["sdk"], server: ["core", "sdk"], web: ["sdk"] };
 
 function checkDirectory(root, dir, dependencies) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
