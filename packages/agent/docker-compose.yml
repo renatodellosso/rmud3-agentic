@@ -49,10 +49,10 @@ models:
   llm:
     # Override with any tool-capable model supported by Docker Model Runner.
     model: ${LLM_MODEL:-ai/qwen3.5:9b-q4_K_M}
-    context_size: 131072
+    context_size: 65536
     runtime_flags:
       - "--parallel"
-      - "4"
+      - "2"
       - "--flash-attn"
       - "on"
       - "--cache-type-k"
