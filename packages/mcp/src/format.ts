@@ -59,28 +59,37 @@ export function projectView(state: GameState, options: ViewOptions = {}) {
   };
 }
 
+function fmtHp(value: number): string {
+  return Number.isInteger(value) ? String(value) : String(Number(value.toFixed(1)));
+}
+
 export function summarizeState(state: GameState, events: HostEvent[] = []): string {
   const lines: string[] = [
-    `[rev ${state.revision}] ${state.self.name} (Lv ${state.self.level}, HP ${state.self.health}/${state.self.maxHealth}) at ${state.location.name} (roomId="${state.location.id}")`,
+    `[rev ${state.revision}] ${state.self.name} (Lv ${state.self.level}, XP ${state.self.xp}/${state.self.nextLevelXp}, HP ${fmtHp(state.self.health)}/${fmtHp(state.self.maxHealth)}) at ${state.location.name} (roomId="${state.location.id}")`,
   ];
   const exits = state.location.exits.map(e => `${e.name} (exitId="${e.id}")`);
   if (exits.length) lines.push(`Exits: ${exits.join(", ")}`);
   const entities = state.location.entities.map(e => {
     const meta: string[] = [`entityId="${e._id}"`];
+    if (e._id === state.self._id) {
+      meta.push("self");
+    } else if (e.health !== undefined && !e.maxHealth) {
+      meta.push("player");
+    }
     if (e.health !== undefined) {
-      meta.push(e.maxHealth ? `HP ${e.health}/${e.maxHealth}` : `HP ${e.health}`);
+      meta.push(e.maxHealth ? `HP ${fmtHp(e.health)}/${fmtHp(e.maxHealth)}` : `HP ${fmtHp(e.health)}`);
     }
     if (e.interactable) meta.push("interactable");
     return `${e.name} (${meta.join(", ")})`;
   });
   if (entities.length) lines.push(`Entities: ${entities.join(", ")}`);
   if (state.self.abilities.length) {
-    const abilities = state.self.abilities.map(({ ability, source }) => {
+    const abilities = state.self.abilities.map(({ ability, source }, idx) => {
       const cdMs = Math.max(0, source.canActAt - state.serverTime);
       const targets = ability.targetIds.slice(0, 6);
       const more = ability.targetIds.length > targets.length ? `, +${ability.targetIds.length - targets.length}` : "";
       const cd = cdMs > 0 ? `, cd=${Math.ceil(cdMs / 1000)}s` : "";
-      return `${ability.name} (abilityId=${JSON.stringify(ability.id)}, targets=[${targets.map(id => JSON.stringify(id)).join(", ")}${more}]${cd})`;
+      return `${ability.name} (abilityId="a${idx}", targets=[${targets.map(id => JSON.stringify(id)).join(", ")}${more}]${cd})`;
     });
     lines.push(`Abilities: ${abilities.join(", ")}`);
   }
@@ -91,8 +100,16 @@ export function summarizeState(state: GameState, events: HostEvent[] = []): stri
         if (i.actions?.length) {
           return `${label} actions=[${i.actions.map(a => `actionId="${a.id}" ("${a.text}")`).join(", ")}]`;
         }
-        if (i.recipes) return `${label} recipes=${i.recipes.length} (use craft_or_buy with recipeIndex 0..${Math.max(0, i.recipes.length - 1)})`;
-        if (i.inventory) return `${label} items=${i.inventory.items.length} (use transfer_item)`;
+        if (i.recipes) {
+          const preview = i.recipes.slice(0, 6).map((r, idx) => `${idx}:${r.outputText}${r.hasInput ? "[craftable]" : ""}`).join(", ");
+          const more = i.recipes.length > 6 ? `, +${i.recipes.length - 6}` : "";
+          return `${label} recipes=${i.recipes.length} [${preview}${more}] (call tool rmud3_craft_or_buy with recipeIndex=0..${Math.max(0, i.recipes.length - 1)})`;
+        }
+        if (i.inventory) {
+          const items = i.inventory.items.slice(0, 8).map(item => `${item.name} x${item.amount} (itemRef="${item.ref}")`).join(", ");
+          const more = i.inventory.items.length > 8 ? `, +${i.inventory.items.length - 8}` : "";
+          return `${label} items=${i.inventory.items.length}${items ? ` [${items}${more}]` : ""} (call rmud3_transfer_item with insert=false to withdraw, or rmud3_quick_loot)`;
+        }
         return label;
       }).join(", ")}`
     );

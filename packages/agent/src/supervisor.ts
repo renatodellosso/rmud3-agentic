@@ -9,9 +9,17 @@ export type RunResult = {
   timedOut: boolean;
 };
 
+export type SdkCredentials = {
+  url: string;
+  email: string;
+  password: string;
+  username?: string;
+};
+
 export type SupervisorDeps = {
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
   random?: () => number;
+  fetchSdkCredentials?: (config: AgentConfig) => Promise<SdkCredentials | undefined>;
   runOnce?: (args: string[], options: {
     bin: string;
     cwd: string;
@@ -21,6 +29,31 @@ export type SupervisorDeps = {
   }) => Promise<RunResult>;
   log?: (event: Record<string, unknown>) => void;
 };
+
+export async function defaultFetchSdkCredentials(config: AgentConfig): Promise<SdkCredentials | undefined> {
+  try {
+    const credsUrl = new URL("/sdk-credentials", config.mcpUrl);
+    const res = await fetch(credsUrl, {
+      headers: {
+        Authorization: `Bearer ${config.mcpToken}`,
+        "X-Agent-Id": config.agentId,
+      },
+    });
+    if (!res.ok) return undefined;
+    const data = await res.json() as Partial<SdkCredentials>;
+    if (typeof data.email !== "string" || typeof data.password !== "string" || typeof data.url !== "string") {
+      return undefined;
+    }
+    return {
+      url: data.url,
+      email: data.email,
+      password: data.password,
+      ...(typeof data.username === "string" ? { username: data.username } : {}),
+    };
+  } catch {
+    return undefined;
+  }
+}
 
 export function defaultSleep(ms: number, signal: AbortSignal) {
   if (ms <= 0 || signal.aborted) return Promise.resolve();
@@ -121,11 +154,13 @@ export async function runSupervisor(
 ) {
   const sleep = deps.sleep ?? defaultSleep;
   const random = deps.random ?? Math.random;
+  const fetchSdkCredentials = deps.fetchSdkCredentials ?? defaultFetchSdkCredentials;
   const runOnce = deps.runOnce ?? defaultRunOnce;
   const log = deps.log ?? (event => console.log(JSON.stringify(event)));
 
   mkdirSync(config.workspace, { recursive: true });
   const configPath = writeOpenCodeConfig(config);
+  const sdkCreds = await fetchSdkCredentials(config);
 
   const jitterMs = config.startupJitterMs > 0 ? Math.floor(random() * config.startupJitterMs) : 0;
   if (jitterMs > 0) {
@@ -155,6 +190,11 @@ export async function runSupervisor(
     const env: NodeJS.ProcessEnv = {
       ...process.env,
       OPENCODE_CONFIG: configPath,
+      ...(sdkCreds ? {
+        RMUD3_URL: process.env.RMUD3_URL || sdkCreds.url,
+        RMUD3_EMAIL: sdkCreds.email,
+        RMUD3_PASSWORD: sdkCreds.password,
+      } : {}),
     };
     // Keep the MCP bearer token out of agent-executed subprocesses.
     delete env.RMUD3_MCP_TOKEN;

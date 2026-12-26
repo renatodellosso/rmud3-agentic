@@ -8,6 +8,11 @@ import getPlayerManager from "@rmud3/core/PlayerManager";
 
 export default function registerAuthListeners(socket: TypedSocket) {
   socket.on("signIn", async (email, password, callback) => {
+    if (typeof callback !== "function") return;
+    if (typeof email !== "string" || typeof password !== "string" || !email || !password) {
+      callback(undefined);
+      return;
+    }
     const db = await getWorldDb();
 
     const sessionId = await signIn(

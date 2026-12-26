@@ -248,6 +248,22 @@ export class GameHost {
     };
   }
 
+  private resolveAbilityId(state: GameState, requestedId: string): string {
+    const entries = state.self.abilities;
+    if (entries.some(e => e.ability.id === requestedId)) return requestedId;
+    const aliasMatch = /^a(\d+)$/.exec(requestedId);
+    if (aliasMatch) {
+      const entry = entries[Number(aliasMatch[1])];
+      if (entry) return entry.ability.id;
+    }
+    const wrapped = `[${requestedId}]`;
+    if (entries.some(e => e.ability.id === wrapped)) return wrapped;
+    const lower = requestedId.trim().toLowerCase();
+    const byName = entries.filter(e => e.ability.name.trim().toLowerCase() === lower);
+    if (byName.length === 1) return byName[0].ability.id;
+    return requestedId;
+  }
+
   private sameDecisionContext<K extends ActionName>(
     before: GameState,
     after: GameState,
@@ -338,6 +354,32 @@ export class GameHost {
 
     this.activeTurn = undefined;
     let active = turn;
+    let resolvedArgs = args;
+    if (event === "activateAbility") {
+      const [rawAbilityId, targetIds] = args as [string, string[]];
+      const resolvedId = this.resolveAbilityId(turn.state, rawAbilityId);
+      if (resolvedId !== rawAbilityId) {
+        resolvedArgs = [resolvedId, targetIds] as GameCommandArgs[K];
+      }
+    }
+    if (event === "interact" && typeof resolvedArgs[1] === "string" && resolvedArgs[1] !== "exit") {
+      const entityId = resolvedArgs[0] as string;
+      const open = turn.state.interactions.find(i => i.entityId === entityId);
+      if (open?.type === "crafting") {
+        this.activeTurn = turn;
+        const events = this.events.drain();
+        const maxIdx = Math.max(0, (open.recipes?.length ?? 0) - 1);
+        return {
+          ok: false,
+          code: "INVALID_ACTION",
+          message: `This is a crafting/shop menu, not a logOnly menu. Call tool rmud3_craft_or_buy with entityId="${entityId}" and recipeIndex (0..${maxIdx}), not choose_interaction_action.`,
+          retryHint: "change_action",
+          state: projectView(turn.state),
+          summary: summarizeState(turn.state, events),
+          events,
+        };
+      }
+    }
     // Slow local LLM inference often outlives the 15s Protocol v2 command TTL.
     // If nothing relevant to this decision changed, silently rebind to a fresh turn
     // rather than weakening server-side expiry or making the model repeat itself.
@@ -353,7 +395,7 @@ export class GameHost {
           events,
         };
       }
-      if (!this.sameDecisionContext(turn.state, freshTurn.state, event, args)) {
+      if (!this.sameDecisionContext(turn.state, freshTurn.state, event, resolvedArgs)) {
         const events = this.events.drain();
         return {
           ok: false,
@@ -371,7 +413,7 @@ export class GameHost {
 
     let result: GameCommandResult;
     try {
-      result = await active.act(event, ...args);
+      result = await active.act(event, ...resolvedArgs);
     } catch (error) {
       if (error instanceof CommandOutcomeUnknown) {
         this.uncertain = true;
@@ -410,8 +452,22 @@ export class GameHost {
         if (ability) remainingMs = Math.max(0, ability.source.canActAt - active.state.serverTime);
       }
       let message = result.message;
-      if (result.code === "NOT_OPEN" && fresh && !fresh.interactions.some(interaction => interaction.entityId === args[0])) {
+      if (result.code === "NOT_OPEN" && fresh && !fresh.interactions.some(interaction => interaction.entityId === resolvedArgs[0])) {
         message += " No interaction menu is open for that entity; one-shot entities finish immediately without opening a menu.";
+      } else if (
+        result.code === "INVALID_ARGUMENT" &&
+        event === "interact" &&
+        typeof resolvedArgs[1] === "object" &&
+        resolvedArgs[1] !== null &&
+        "item" in resolvedArgs[1] &&
+        fresh
+      ) {
+        const open = fresh.interactions.find(interaction => interaction.entityId === resolvedArgs[0]);
+        if (!open || open.type !== "container") {
+          message += " No container interaction is open for that entity. Call start_interaction first, or call rmud3_quick_loot.";
+        } else {
+          message += " Pass an exact itemRef from Open interactions above (insert=false to withdraw), or call rmud3_quick_loot.";
+        }
       }
       return {
         ok: false,

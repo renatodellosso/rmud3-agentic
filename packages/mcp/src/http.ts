@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
+import { createClient } from "@rmud3/sdk";
 import { GameHost, type AgentCredentials } from "./host.js";
 import { createMcpServer } from "./server.js";
 
@@ -67,7 +68,7 @@ async function readJsonBody(req: IncomingMessage): Promise<unknown> {
 const agentIdPattern = /^[a-zA-Z0-9._-]{1,64}$/;
 
 export function createHttpMcpServer(options: HttpMcpOptions) {
-  const idleTimeoutMs = options.idleTimeoutMs ?? 30 * 60_000;
+  const idleTimeoutMs = options.idleTimeoutMs ?? 5 * 60_000;
   const tokens = (options.agents ?? []).map(agent => ({ agent, hash: digest(agent.token) }));
   const fleet = options.fleet;
   const fleetHash = fleet ? digest(fleet.secret) : undefined;
@@ -149,6 +150,36 @@ export function createHttpMcpServer(options: HttpMcpOptions) {
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
     if (url.pathname === "/healthz" && req.method === "GET") {
       return sendJson(res, 200, { ok: true, sessions: sessions.size });
+    }
+    if (url.pathname === "/sdk-credentials" && req.method === "GET") {
+      const auth = authenticate(req);
+      if (!auth.ok) return sendJson(res, auth.status, { error: auth.error });
+      const creds = auth.agent.credentials;
+      if (!creds || !("email" in creds)) {
+        return sendJson(res, 404, { error: "SDK credentials unavailable for this agent" });
+      }
+      if ("autoProvision" in creds) {
+        const provisioner = createClient({ url: options.gameUrl, timeoutMs: options.timeoutMs ?? 5000 });
+        try {
+          const signedIn = await provisioner.signIn(creds.email, creds.password);
+          if (!signedIn) {
+            const created = await provisioner.signUp(creds.email, creds.username, creds.password);
+            if (!created.sessionId) {
+              return sendJson(res, 502, { error: created.error ?? "Failed to auto-provision agent account" });
+            }
+          }
+        } catch (error) {
+          return sendJson(res, 502, { error: error instanceof Error ? error.message : String(error) });
+        } finally {
+          provisioner.disconnect();
+        }
+      }
+      return sendJson(res, 200, {
+        url: options.gameUrl,
+        email: creds.email,
+        password: creds.password,
+        ...("username" in creds ? { username: creds.username } : {}),
+      });
     }
     if (url.pathname !== "/mcp") {
       return sendJson(res, 404, { error: "Not found" });

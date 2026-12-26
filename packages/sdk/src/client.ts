@@ -82,6 +82,9 @@ export class GameClient {
   }
 
   async signIn(email: string, password: string) {
+    if (typeof email !== "string" || typeof password !== "string" || !email || !password) {
+      throw new Error("signIn requires non-empty email and password strings");
+    }
     const token = await this.transport.timeout(this.timeout).emitWithAck("signIn", email, password);
     if (token && await this.resume(token)) return token;
     return undefined;

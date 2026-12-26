@@ -317,8 +317,35 @@ test("fleet mode dynamically scales isolated agents from a shared secret and X-A
     expect(s1.structuredContent!.state.self._id).not.toBe(s2.structuredContent!.state.self._id);
     expect(s1.structuredContent!.state.self.name).not.toBe(s2.structuredContent!.state.self.name);
 
+    // /sdk-credentials auto-provisions the account before returning login details (never the fleet secret)
+    const credsUrl = mcp.url.replace(/\/mcp$/, "/sdk-credentials");
+    expect((await fetch(credsUrl)).status).toBe(401);
+    const creds1 = await fetch(credsUrl, {
+      headers: { Authorization: `Bearer ${secret}`, "X-Agent-Id": "replica-1" },
+    }).then(r => r.json() as Promise<{ url: string; email: string; password: string }>);
+    expect(creds1.url).toBe(game.url);
+    expect(creds1.password).not.toBe(secret);
+    const sdkClient = createClient({ url: creds1.url });
+    try {
+      expect(await sdkClient.signIn(creds1.email, creds1.password)).toBeTruthy();
+      const saves = await sdkClient.listSaves();
+      expect(saves.saves.some(s => s.instance._id === s1.structuredContent!.state.self._id)).toBe(true);
+    } finally {
+      sdkClient.disconnect();
+    }
+
     // Closing replica-1 frees its slot for replica-3
     await r1.close();
+    // Fresh replica calling /sdk-credentials before MCP initialize can sign in immediately
+    const freshCreds = await fetch(credsUrl, {
+      headers: { Authorization: `Bearer ${secret}`, "X-Agent-Id": "replica-3" },
+    }).then(r => r.json() as Promise<{ url: string; email: string; password: string }>);
+    const freshClient = createClient({ url: freshCreds.url });
+    try {
+      expect(await freshClient.signIn(freshCreds.email, freshCreds.password)).toBeTruthy();
+    } finally {
+      freshClient.disconnect();
+    }
     const r3 = new McpHttpClient(mcp.url, secret, "replica-3");
     try {
       await r3.initialize();

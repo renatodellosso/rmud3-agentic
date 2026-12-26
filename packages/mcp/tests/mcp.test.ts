@@ -150,7 +150,11 @@ describe("format helpers", () => {
         id: "docks",
         name: "Docks",
         description: "Rickety dock.",
-        entities: [{ _id: "6b2e0001", definitionId: "signPost", name: "Sign Post", interactable: true }],
+        entities: [
+          { _id: "6b2e0001", definitionId: "signPost", name: "Sign Post", interactable: true },
+          { _id: "p1", definitionId: "player", name: "Agent", interactable: false, health: 6.800000000000004, maxHealth: 0 },
+          { _id: "p2", definitionId: "player", name: "Other", interactable: false, health: 30, maxHealth: 0 },
+        ],
         exits: [{ id: "town-square", name: "Town Square" }],
       },
       interactions: [{
@@ -160,6 +164,8 @@ describe("format helpers", () => {
       }],
       self: {
         ...makeState().self,
+        health: 6.800000000000004,
+        maxHealth: 40,
         abilities: [{
           ability: {
             id: '["Rusty Slash","Rusty Sword","rustySword","abc"]',
@@ -174,10 +180,13 @@ describe("format helpers", () => {
       },
     });
     const summary = summarizeState(state);
+    expect(summary).toContain("Lv 1, XP 0/100, HP 6.8/40");
+    expect(summary).toContain('entityId="p1", self, HP 6.8');
+    expect(summary).toContain('entityId="p2", player, HP 30');
     expect(summary).toContain('exitId="town-square"');
     expect(summary).toContain('entityId="6b2e0001"');
     expect(summary).toContain('actionId="readSign" ("Read Sign")');
-    expect(summary).toContain('abilityId="[\\"Rusty Slash\\",\\"Rusty Sword\\",\\"rustySword\\",\\"abc\\"]"');
+    expect(summary).toContain('abilityId="a0"');
     expect(summary).toContain('targets=["t1"]');
 
     const err = toolErr({
@@ -417,6 +426,63 @@ describe("GameHost", () => {
       if (!failed.ok) {
         expect(failed.code).toBe("NOT_OPEN");
         expect(failed.message).toContain("No interaction menu is open for that entity");
+      }
+    } finally {
+      host.dispose();
+    }
+  });
+
+  test("resolves ability aliases, bracketless IDs, and unique names, and rejects choose_interaction_action on crafting menus", async () => {
+    const client = new MockClient();
+    const realId = '["Rusty Slash","Rusty Sword","rustySword","abc"]';
+    client.observe.mockImplementation(async () => {
+      const next = makeState({
+        revision: (client.state?.revision ?? 0) + 1,
+        interactions: [
+          { entityId: "anvil-1", type: "crafting", recipes: [{ input: {}, output: [], ingredients: [], inputText: "1x Iron", outputText: "Sword", hasInput: true, hasRoomForOutput: true }] },
+          { entityId: "corpse-1", type: "container", inventory: { items: [{ ref: "ref-slime-1", name: "Slime", amount: 2 } as any], usedWeight: 1, counts: {} } },
+        ],
+        self: {
+          ...makeState().self,
+          abilities: [{
+            ability: {
+              id: realId,
+              name: "Rusty Slash",
+              description: "Hit",
+              cooldown: 1,
+              targetCount: 1,
+              targetIds: ["slime-1"],
+            },
+            source: { definitionId: "rustySword", name: "Rusty Sword", canActAt: 0, lastActedAt: 0 },
+          }],
+        },
+      });
+      client.state = next;
+      client.emit("snapshot", next);
+      return next;
+    });
+    client.submit.mockResolvedValue({ success: true });
+    const host = new GameHost({ url: "http://127.0.0.1:0", client: client as unknown as GameClient });
+    try {
+      const obs1 = await host.observe();
+      expect(obs1.summary).toContain("call tool rmud3_craft_or_buy with recipeIndex=0..0");
+      expect(obs1.summary).toContain("0:Sword[craftable]");
+      expect(obs1.summary).toContain('Slime x2 (itemRef="ref-slime-1")');
+
+      const badCraft = await host.act(obs1.state.revision, "interact", "anvil-1", "craft_or_buy");
+      expect(badCraft.ok).toBe(false);
+      if (!badCraft.ok) {
+        expect(badCraft.code).toBe("INVALID_ACTION");
+        expect(badCraft.message).toContain("rmud3_craft_or_buy");
+      }
+
+      // Alias "a0", bracketless JSON, and unique name all resolve to realId.
+      for (const candidate of ["a0", realId.slice(1, -1), "rusty slash"]) {
+        const rev = host.getStatus().turnRevision!;
+        const res = await host.act(rev, "activateAbility", candidate, ["slime-1"]);
+        expect(res.ok).toBe(true);
+        const lastCall = client.submit.mock.calls[client.submit.mock.calls.length - 1][0];
+        expect(lastCall.intent.args[0]).toBe(realId);
       }
     } finally {
       host.dispose();

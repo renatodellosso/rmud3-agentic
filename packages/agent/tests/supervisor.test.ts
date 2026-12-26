@@ -73,7 +73,7 @@ describe("config & opencode config generation", () => {
 describe("autonomous supervisor loop", () => {
   test("runs headless turns, rotates --continue, strips RMUD3_MCP_TOKEN, and stops at MAX_ITERATIONS", () =>
     withTempDir(async dir => {
-      const calls: Array<{ args: string[]; token?: string; configPath?: string }> = [];
+      const calls: Array<{ args: string[]; token?: string; configPath?: string; email?: string; password?: string }> = [];
       const sleeps: number[] = [];
       const logs: Array<Record<string, unknown>> = [];
       const cfg = loadConfig({
@@ -90,9 +90,20 @@ describe("autonomous supervisor loop", () => {
       const result = await runSupervisor(cfg, new AbortController().signal, {
         random: () => 0.5,
         sleep: async ms => { sleeps.push(ms); },
+        fetchSdkCredentials: async () => ({
+          url: "http://server:80",
+          email: "agent_x@agents.local",
+          password: "agent-sdk-password",
+        }),
         log: event => logs.push(event),
         runOnce: async (args, opts) => {
-          calls.push({ args, token: opts.env.RMUD3_MCP_TOKEN, configPath: opts.env.OPENCODE_CONFIG });
+          calls.push({
+            args,
+            token: opts.env.RMUD3_MCP_TOKEN,
+            configPath: opts.env.OPENCODE_CONFIG,
+            email: opts.env.RMUD3_EMAIL,
+            password: opts.env.RMUD3_PASSWORD,
+          });
           return { code: 0, signal: null, timedOut: false };
         },
       });
@@ -102,7 +113,12 @@ describe("autonomous supervisor loop", () => {
       expect(calls[0].args.includes("--continue")).toBe(false);
       expect(calls[1].args.includes("--continue")).toBe(true);
       expect(calls[2].args.includes("--continue")).toBe(false);
-      expect(calls.every(c => c.token === undefined && c.configPath === cfg.opencodeConfigPath)).toBe(true);
+      expect(calls.every(c =>
+        c.token === undefined &&
+        c.configPath === cfg.opencodeConfigPath &&
+        c.email === "agent_x@agents.local" &&
+        c.password === "agent-sdk-password"
+      )).toBe(true);
       expect(JSON.stringify(logs)).not.toContain("tok-do-not-leak");
       expect(buildPrompt(cfg, 1)).toContain(cfg.goal);
     })
