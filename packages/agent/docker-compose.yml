@@ -35,11 +35,11 @@ services:
       RMUD3_MCP_TOKEN: ${RMUD3_MCP_FLEET_SECRET}
       # Optional: let agent-written @rmud3/sdk scripts connect directly to the game server.
       RMUD3_URL: ${RMUD3_URL:-http://server:4000}
-      AGENT_GOAL: ${AGENT_GOAL:-Explore the world, enter the dungeon, fight monsters, gain XP to level up, and use @rmud3/sdk scripts in /workspace when real-time speed helps.}
+      AGENT_GOAL: ${AGENT_GOAL:-Play autonomously using MCP tools to explore, interact with NPCs, plan, and chat thoughtfully via rmud3_chat. Enter the dungeon and reach Level 1 by delegating combat, looting, and low-HP retreat to short @rmud3/sdk scripts in /workspace (timeout 90 node ...). Do NOT fight monsters with repeated rmud3_use_ability MCP calls, never target other players (only maxHealth > 0), and never end a turn asking what to do.}
       STARTUP_JITTER_MS: ${STARTUP_JITTER_MS:-30000}
       RUN_TIMEOUT_MS: ${RUN_TIMEOUT_MS:-1200000}
       TURN_PAUSE_MS: ${TURN_PAUSE_MS:-5000}
-      CONTINUE_EVERY: ${CONTINUE_EVERY:-8}
+      CONTINUE_EVERY: ${CONTINUE_EVERY:-2}
     # Anonymous volume gives every scaled replica its own isolated /workspace.
     volumes:
       - /workspace
@@ -48,11 +48,11 @@ services:
 models:
   llm:
     # Override with any tool-capable model supported by Docker Model Runner.
-    model: ${LLM_MODEL:-ai/qwen3.5:9b-q4_K_M}
-    context_size: 65536
+    model: ${LLM_MODEL:-ai/gemma4:12b-qat}
+    context_size: 131072
     runtime_flags:
       - "--parallel"
-      - "2"
+      - "4"
       - "--flash-attn"
       - "on"
       - "--cache-type-k"
@@ -64,10 +64,10 @@ models:
       - "--top-p"
       - "0.95"
       - "--top-k"
-      - "20"
+      - "64"
       - "--min-p"
       - "0.0"
       - "--repeat-penalty"
       - "1.0"
       - "--reasoning-budget"
-      - "1536"
+      - "512"

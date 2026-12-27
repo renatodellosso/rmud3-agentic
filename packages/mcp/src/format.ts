@@ -63,9 +63,13 @@ function fmtHp(value: number): string {
   return Number.isInteger(value) ? String(value) : String(Number(value.toFixed(1)));
 }
 
+function truncateText(text: string, maxLen: number): string {
+  return text.length > maxLen ? `${text.slice(0, maxLen - 1)}…` : text;
+}
+
 export function summarizeState(state: GameState, events: HostEvent[] = []): string {
   const lines: string[] = [
-    `[rev ${state.revision}] ${state.self.name} (Lv ${state.self.level}, XP ${state.self.xp}/${state.self.nextLevelXp}, HP ${fmtHp(state.self.health)}/${fmtHp(state.self.maxHealth)}) at ${state.location.name} (roomId="${state.location.id}")`,
+    `[rev ${state.revision}] ${state.self.name} (Lv ${state.self.level}, XP ${fmtHp(state.self.xp)}/${fmtHp(state.self.nextLevelXp)}, HP ${fmtHp(state.self.health)}/${fmtHp(state.self.maxHealth)}) at ${state.location.name} (roomId="${state.location.id}")`,
   ];
   const exits = state.location.exits.map(e => `${e.name} (exitId="${e.id}")`);
   if (exits.length) lines.push(`Exits: ${exits.join(", ")}`);
@@ -86,7 +90,7 @@ export function summarizeState(state: GameState, events: HostEvent[] = []): stri
   if (state.self.abilities.length) {
     const abilities = state.self.abilities.map(({ ability, source }, idx) => {
       const cdMs = Math.max(0, source.canActAt - state.serverTime);
-      const targets = ability.targetIds.slice(0, 6);
+      const targets = ability.targetIds.slice(0, 4);
       const more = ability.targetIds.length > targets.length ? `, +${ability.targetIds.length - targets.length}` : "";
       const cd = cdMs > 0 ? `, cd=${Math.ceil(cdMs / 1000)}s` : "";
       return `${ability.name} (abilityId="a${idx}", targets=[${targets.map(id => JSON.stringify(id)).join(", ")}${more}]${cd})`;
@@ -101,25 +105,28 @@ export function summarizeState(state: GameState, events: HostEvent[] = []): stri
           return `${label} actions=[${i.actions.map(a => `actionId="${a.id}" ("${a.text}")`).join(", ")}]`;
         }
         if (i.recipes) {
-          const preview = i.recipes.slice(0, 6).map((r, idx) => `${idx}:${r.outputText}${r.hasInput ? "[craftable]" : ""}`).join(", ");
-          const more = i.recipes.length > 6 ? `, +${i.recipes.length - 6}` : "";
+          const preview = i.recipes.slice(0, 4).map((r, idx) => `${idx}:${r.outputText}${r.hasInput ? "[craftable]" : ""}`).join(", ");
+          const more = i.recipes.length > 4 ? `, +${i.recipes.length - 4}` : "";
           return `${label} recipes=${i.recipes.length} [${preview}${more}] (call tool rmud3_craft_or_buy with recipeIndex=0..${Math.max(0, i.recipes.length - 1)})`;
         }
         if (i.inventory) {
-          const items = i.inventory.items.slice(0, 8).map(item => `${item.name} x${item.amount} (itemRef="${item.ref}")`).join(", ");
-          const more = i.inventory.items.length > 8 ? `, +${i.inventory.items.length - 8}` : "";
+          const items = i.inventory.items.slice(0, 6).map(item => `${item.name} x${item.amount} (itemRef="${item.ref}")`).join(", ");
+          const more = i.inventory.items.length > 6 ? `, +${i.inventory.items.length - 6}` : "";
           return `${label} items=${i.inventory.items.length}${items ? ` [${items}${more}]` : ""} (call rmud3_transfer_item with insert=false to withdraw, or rmud3_quick_loot)`;
         }
         return label;
       }).join(", ")}`
     );
   }
-  const eventLines = events.slice(-5).map(e => {
-    if (e.type === "message") return e.text;
+  const eventLines = events.slice(-3).map(e => {
+    if (e.type === "message") return truncateText(e.text, 160);
     if (e.type === "tookDamage") return `Took ${e.amount} damage`;
     return e.type;
   });
   if (eventLines.length) lines.push(`Events: ${eventLines.join(" | ")}`);
+  if (state.chatMessages.length) {
+    lines.push(`Chat: ${state.chatMessages.slice(-3).map(m => `${m.user}: ${truncateText(m.message, 120)}`).join(" | ")}`);
+  }
   return lines.join("\n");
 }
 

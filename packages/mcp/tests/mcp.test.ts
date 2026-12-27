@@ -162,8 +162,15 @@ describe("format helpers", () => {
         type: "logOnly",
         actions: [{ id: "readSign", text: "Read Sign" }],
       }],
+      chatMessages: [
+        { user: "U1", message: "one" },
+        { user: "U2", message: "two" },
+        { user: "U3", message: "three" },
+        { user: "Alice", message: "Hi" },
+      ],
       self: {
         ...makeState().self,
+        xp: 16.692307692307693,
         health: 6.800000000000004,
         maxHealth: 40,
         abilities: [{
@@ -180,7 +187,7 @@ describe("format helpers", () => {
       },
     });
     const summary = summarizeState(state);
-    expect(summary).toContain("Lv 1, XP 0/100, HP 6.8/40");
+    expect(summary).toContain("Lv 1, XP 16.7/100, HP 6.8/40");
     expect(summary).toContain('entityId="p1", self, HP 6.8');
     expect(summary).toContain('entityId="p2", player, HP 30');
     expect(summary).toContain('exitId="town-square"');
@@ -188,6 +195,8 @@ describe("format helpers", () => {
     expect(summary).toContain('actionId="readSign" ("Read Sign")');
     expect(summary).toContain('abilityId="a0"');
     expect(summary).toContain('targets=["t1"]');
+    expect(summary).toContain("Chat: U2: two | U3: three | Alice: Hi");
+    expect(summary).not.toContain("U1: one");
 
     const err = toolErr({
       code: "STALE_STATE",

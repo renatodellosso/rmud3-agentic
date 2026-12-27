@@ -203,6 +203,7 @@ export async function runSupervisor(
     log({ event: "turn_start", iteration, continued: shouldContinue });
 
     let ok = false;
+    let timedOut = false;
     let outcome: Record<string, unknown> = {};
     try {
       const result = await runOnce(args, {
@@ -212,7 +213,8 @@ export async function runSupervisor(
         timeoutMs: config.runTimeoutMs,
         signal,
       });
-      ok = result.code === 0 && !result.timedOut;
+      timedOut = result.timedOut;
+      ok = result.code === 0 && !timedOut;
       outcome = result;
     } catch (error) {
       outcome = { error: error instanceof Error ? error.message : String(error) };
@@ -227,6 +229,10 @@ export async function runSupervisor(
     if (ok) {
       failures = 0;
       log({ event: "turn_complete", iteration, elapsedMs });
+      await sleep(config.turnPauseMs, signal);
+    } else if (timedOut) {
+      failures = 0;
+      log({ event: "turn_rotated", iteration, elapsedMs, ...outcome });
       await sleep(config.turnPauseMs, signal);
     } else {
       failures++;

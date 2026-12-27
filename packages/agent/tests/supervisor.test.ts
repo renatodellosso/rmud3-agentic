@@ -124,10 +124,11 @@ describe("autonomous supervisor loop", () => {
     })
   );
 
-  test("applies exponential backoff on failures/timeouts and honors STOP_FILE", () =>
+  test("applies exponential backoff on failures, rotates cleanly on timeouts, and honors STOP_FILE", () =>
     withTempDir(async dir => {
       const stopFile = join(dir, "ws", ".stop");
       const sleeps: number[] = [];
+      const logs: Array<Record<string, unknown>> = [];
       const cfg = loadConfig({
         RMUD3_MCP_URL: "http://mcp:4100/mcp",
         RMUD3_MCP_TOKEN: "tok",
@@ -144,19 +145,21 @@ describe("autonomous supervisor loop", () => {
       const runOnce = jest.fn(async () => {
         attempt++;
         if (attempt === 1) return { code: 1, signal: null, timedOut: false };
-        if (attempt === 2) return { code: null, signal: "SIGTERM" as NodeJS.Signals, timedOut: true };
+        if (attempt === 2) return { code: 1, signal: null, timedOut: false };
+        if (attempt === 3) return { code: null, signal: "SIGTERM" as NodeJS.Signals, timedOut: true };
         writeFileSync(stopFile, "stop");
         return { code: 0, signal: null, timedOut: false };
       });
 
       const result = await runSupervisor(cfg, new AbortController().signal, {
         sleep: async ms => { sleeps.push(ms); },
-        log: () => {},
+        log: event => logs.push(event),
         runOnce,
       });
 
-      expect(result).toEqual({ iterations: 3, failures: 0 });
-      expect(sleeps).toEqual([100, 200, 5]);
+      expect(result).toEqual({ iterations: 4, failures: 0 });
+      expect(sleeps).toEqual([100, 200, 5, 5]);
+      expect(logs.some(e => e.event === "turn_rotated")).toBe(true);
     })
   );
 

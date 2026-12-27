@@ -497,6 +497,7 @@ export class Io implements ClientFriendlyIo {
   }
 
   addChatMessage(playerName: string, message: string): Promise<void> {
+    console.log(`[CHAT] ${playerName}: ${message}`);
     const io = getRawIoSingleton();
 
     for (const socket of Array.from(io!.sockets.sockets.values())) {
