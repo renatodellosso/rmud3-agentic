@@ -68,7 +68,8 @@ async function readJsonBody(req: IncomingMessage): Promise<unknown> {
 const agentIdPattern = /^[a-zA-Z0-9._-]{1,64}$/;
 
 export function createHttpMcpServer(options: HttpMcpOptions) {
-  const idleTimeoutMs = options.idleTimeoutMs ?? 5 * 60_000;
+  // Fleet turns can spend 20 minutes generating and running local scripts.
+  const idleTimeoutMs = options.idleTimeoutMs ?? (options.fleet ? 25 : 5) * 60_000;
   const tokens = (options.agents ?? []).map(agent => ({ agent, hash: digest(agent.token) }));
   const fleet = options.fleet;
   const fleetHash = fleet ? digest(fleet.secret) : undefined;

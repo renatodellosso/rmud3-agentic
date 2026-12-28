@@ -31,28 +31,28 @@ export type SupervisorDeps = {
 };
 
 export async function defaultFetchSdkCredentials(config: AgentConfig): Promise<SdkCredentials | undefined> {
-  try {
-    const credsUrl = new URL("/sdk-credentials", config.mcpUrl);
-    const res = await fetch(credsUrl, {
-      headers: {
-        Authorization: `Bearer ${config.mcpToken}`,
-        "X-Agent-Id": config.agentId,
-      },
-    });
-    if (!res.ok) return undefined;
-    const data = await res.json() as Partial<SdkCredentials>;
-    if (typeof data.email !== "string" || typeof data.password !== "string" || typeof data.url !== "string") {
-      return undefined;
-    }
-    return {
-      url: data.url,
-      email: data.email,
-      password: data.password,
-      ...(typeof data.username === "string" ? { username: data.username } : {}),
-    };
-  } catch {
-    return undefined;
+  const credsUrl = new URL("/sdk-credentials", config.mcpUrl);
+  const res = await fetch(credsUrl, {
+    signal: AbortSignal.timeout(15_000),
+    headers: {
+      Authorization: `Bearer ${config.mcpToken}`,
+      "X-Agent-Id": config.agentId,
+    },
+  });
+  if (res.status === 404) return undefined;
+  if (!res.ok) throw new Error(`SDK credential request returned HTTP ${res.status}`);
+  const data = await res.json() as Partial<SdkCredentials>;
+  if (typeof data.email !== "string" || !data.email.trim() ||
+      typeof data.password !== "string" || !data.password.trim() ||
+      typeof data.url !== "string" || !data.url.trim()) {
+    throw new Error("Incomplete SDK credentials");
   }
+  return {
+    url: data.url,
+    email: data.email,
+    password: data.password,
+    ...(typeof data.username === "string" ? { username: data.username } : {}),
+  };
 }
 
 export function defaultSleep(ms: number, signal: AbortSignal) {
@@ -160,7 +160,7 @@ export async function runSupervisor(
 
   mkdirSync(config.workspace, { recursive: true });
   const configPath = writeOpenCodeConfig(config);
-  const sdkCreds = await fetchSdkCredentials(config);
+  let sdkCreds: SdkCredentials | undefined;
 
   const jitterMs = config.startupJitterMs > 0 ? Math.floor(random() * config.startupJitterMs) : 0;
   if (jitterMs > 0) {
@@ -181,6 +181,16 @@ export async function runSupervisor(
       break;
     }
 
+    try {
+      sdkCreds ??= await fetchSdkCredentials(config);
+    } catch {
+      failures++;
+      const backoffMs = computeBackoffMs(failures, config.baseBackoffMs, config.maxBackoffMs);
+      log({ event: "sdk_credentials_failed", failures, backoffMs });
+      await sleep(backoffMs, signal);
+      continue;
+    }
+    if (signal.aborted) break;
     iteration++;
     const shouldContinue = config.continueEvery > 1 && (iteration - 1) % config.continueEvery !== 0;
     const args = ["run", "--format", "json"];

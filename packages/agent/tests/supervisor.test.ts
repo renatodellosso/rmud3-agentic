@@ -154,12 +154,42 @@ describe("autonomous supervisor loop", () => {
       const result = await runSupervisor(cfg, new AbortController().signal, {
         sleep: async ms => { sleeps.push(ms); },
         log: event => logs.push(event),
+        fetchSdkCredentials: async () => undefined,
         runOnce,
       });
 
       expect(result).toEqual({ iterations: 4, failures: 0 });
       expect(sleeps).toEqual([100, 200, 5, 5]);
       expect(logs.some(e => e.event === "turn_rotated")).toBe(true);
+    })
+  );
+
+  test("waits for SDK credentials when MCP starts late", () =>
+    withTempDir(async dir => {
+      const cfg = loadConfig({
+        RMUD3_MCP_URL: "http://mcp:4100/mcp",
+        RMUD3_MCP_TOKEN: "tok",
+        AGENT_WORKSPACE: dir,
+        OPENCODE_CONFIG_PATH: join(dir, "opencode.json"),
+        STARTUP_JITTER_MS: "0",
+        MAX_ITERATIONS: "1",
+      });
+      let attempts = 0;
+      const result = await runSupervisor(cfg, new AbortController().signal, {
+        sleep: async () => {},
+        log: () => {},
+        fetchSdkCredentials: async () => {
+          if (++attempts === 1) throw new Error("MCP unavailable");
+          return { url: "http://server", email: "a@example.com", password: "pw" };
+        },
+        runOnce: async (_, { env }) => {
+          expect(env.RMUD3_EMAIL).toBe("a@example.com");
+          expect(env.RMUD3_PASSWORD).toBe("pw");
+          return { code: 0, signal: null, timedOut: false };
+        },
+      });
+      expect(attempts).toBe(2);
+      expect(result).toEqual({ iterations: 1, failures: 0 });
     })
   );
 
@@ -177,6 +207,7 @@ describe("autonomous supervisor loop", () => {
       const result = await runSupervisor(cfg, abort.signal, {
         sleep: async () => {},
         log: () => {},
+        fetchSdkCredentials: async () => undefined,
         runOnce: async () => {
           abort.abort();
           return { code: null, signal: "SIGTERM", timedOut: false };
