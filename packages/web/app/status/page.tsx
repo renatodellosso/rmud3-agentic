@@ -1,6 +1,7 @@
 "use client";
 
 import type { ServerStatus } from "@rmud3/sdk";
+import ItemTooltip from "components/ItemTooltip";
 import { useEffect, useState } from "react";
 
 const tabs = ["Players", "Guilds", "Chat"] as const;
@@ -99,12 +100,10 @@ export default function StatusPage() {
                     <h3 className="mt-1">Equipment</h3>
                     {!profile.equipment.length && "Nothing equipped."}
                     {profile.equipment.map((item, i) => (
-                      <div key={i} className="group relative">
-                        <button className="underline decoration-dotted">{item.name}</button>
-                        <span role="tooltip" className="absolute left-0 top-full z-10 hidden w-64 max-w-full border bg-black p-2 group-hover:block group-focus-within:block">
-                          <strong>{item.name}</strong><br />
-                          {item.description}<br />
-                          Weight {item.weight} kg · Value {item.value}
+                      <div key={i}>
+                        <span className="tooltip">
+                          <button className="underline decoration-dotted">{item.name}</button>
+                          <ItemTooltip item={item} side="right" />
                         </span>
                       </div>
                     ))}

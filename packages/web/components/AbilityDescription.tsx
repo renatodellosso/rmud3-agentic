@@ -1,7 +1,7 @@
-import type { AbilityWithSource, PlayerView } from "@rmud3/sdk";
+import type { AbilityDescriptionView, PlayerView } from "@rmud3/sdk";
 
 export default function AbilityDescription({ abilityWithSource }: {
-  abilityWithSource: AbilityWithSource;
+  abilityWithSource: AbilityDescriptionView;
   creature?: PlayerView;
 }) {
   const { ability, source } = abilityWithSource;

@@ -104,6 +104,22 @@ test("publicStatus includes HP and ability scores for live and hydrated players"
       let status = await publicStatus(io);
       expect(status.players).toHaveLength(1);
       expect(status.players[0]).toMatchObject(expected);
+      expect(status.players[0].equipment[0]).toMatchObject({
+        name: expect.any(String),
+        amount: 1,
+        equipment: true,
+        tags: expect.any(Array),
+        bonuses: expect.any(Array),
+        resistances: expect.any(Array),
+        abilities: expect.arrayContaining([
+          expect.objectContaining({
+            ability: expect.objectContaining({ name: expect.any(String) }),
+            source: expect.objectContaining({ name: expect.any(String) }),
+          }),
+        ]),
+        currency: expect.any(String),
+      });
+      expect("ref" in status.players[0].equipment[0]).toBe(false);
 
       // Plain record (as returned from MongoDB)
       const plain = JSON.parse(JSON.stringify(instance));
@@ -111,6 +127,9 @@ test("publicStatus includes HP and ability scores for live and hydrated players"
       getPlayerManager().instances.set(instance._id.toString(), plain);
       status = await publicStatus(io);
       expect(status.players[0]).toMatchObject(expected);
+      expect(status.players[0].equipment).toEqual(expect.arrayContaining([
+        expect.objectContaining({ name: status.players[0].equipment[0].name, equipment: true }),
+      ]));
     });
   } finally {
     await world.close();

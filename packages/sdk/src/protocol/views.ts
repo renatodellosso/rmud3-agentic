@@ -75,9 +75,11 @@ export interface AbilitySource {
   lastActedAt: number;
 }
 export type AbilityWithSource = { ability: Ability; source: AbilitySource };
-export type ItemView = ItemReference & {
-  canActAt: number;
-  definitionId: string;
+export type AbilityDescriptionView = {
+  ability: Pick<Ability, "name" | "description" | "cooldown" | "targetCount">;
+  source: Pick<AbilitySource, "name">;
+};
+export type ItemTooltipView = {
   amount: number;
   name: string;
   description: string;
@@ -86,13 +88,18 @@ export type ItemView = ItemReference & {
   value: number;
   currency: string;
   equipment: boolean;
-  canEquip: boolean;
   slot?: string;
   slotCapacity?: number;
   bonuses: { score: string; value: number }[];
   resistances: { type: string; amount: number }[];
-  abilities: AbilityWithSource[];
+  abilities: AbilityDescriptionView[];
   reforge?: { name: string; description: string };
+};
+export type ItemView = ItemReference & ItemTooltipView & {
+  canActAt: number;
+  definitionId: string;
+  canEquip: boolean;
+  abilities: AbilityWithSource[];
   count: number;
 };
 export interface Inventory {
@@ -233,7 +240,7 @@ export interface ServerStatus {
     effectiveAbilityScores: Record<string, number>;
     online: boolean;
     guildId?: string;
-    equipment: { name: string; description: string; weight: number; value: number }[];
+    equipment: ItemTooltipView[];
   }[];
   guilds: {
     id: string;

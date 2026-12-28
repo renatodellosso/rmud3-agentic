@@ -1,4 +1,4 @@
-import type { ItemView, PlayerView } from "@rmud3/sdk";
+import type { ItemTooltipView, PlayerView } from "@rmud3/sdk";
 import AbilityDescription from "./AbilityDescription";
 
 export default function ItemTooltip({
@@ -6,8 +6,8 @@ export default function ItemTooltip({
   creature,
   side,
 }: {
-  item: ItemView;
-  creature: PlayerView;
+  item: ItemTooltipView;
+  creature?: PlayerView;
   side?: "left" | "right";
 }) {
   side ??= "left"; // Default to left if side is not provided
@@ -58,8 +58,8 @@ function EquipmentDescription({
   equipment,
   creature,
 }: {
-  equipment: ItemView;
-  creature: PlayerView;
+  equipment: ItemTooltipView;
+  creature?: PlayerView;
 }) {
   const { bonuses: abilityScores, resistances } = equipment;
 

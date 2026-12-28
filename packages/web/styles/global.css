@@ -168,7 +168,8 @@ input {
   right: auto;
 }
 
-.tooltip:hover .tooltip-text {
+.tooltip:hover .tooltip-text,
+.tooltip:focus-within .tooltip-text {
   visibility: visible;
   opacity: 1;
 }

@@ -1,5 +1,5 @@
 import type {
-  GameState, Inventory as InventoryView, ItemView, AbilityWithSource as ActionView,
+  GameState, Inventory as InventoryView, ItemTooltipView, ItemView, AbilityWithSource as ActionView,
   Recipe as RecipeView, Interaction as MenuView, LocationMap as MapView,
 } from "@rmud3/sdk/protocol";
 import type { GameState as DomainState, Targetable } from "@rmud3/core/types/types";
@@ -27,6 +27,57 @@ import { itemRef, abilityRef } from "./references";
 
 function targetId(target: Targetable) {
   return "_id" in target ? target._id.toString() : target.id;
+}
+
+import type { PlayerInstance } from "@rmud3/core/types/entities/player";
+
+function itemBase(self: PlayerInstance, data: ItemInstance, currency: string) {
+  // Persisted equipment and vault entries can be plain records.
+  const item = typeof data.getName === "function" ? data : Object.assign(
+    new ItemInstance(data.definitionId, data.amount), data
+  );
+  const def = items[item.definitionId];
+  const equipment = def.tags.includes(ItemTag.Equipment);
+  const gear = equipment ? def as EquipmentDefinition : undefined;
+  const forge = item.reforge && reforges[item.reforge];
+  const getAbilities = (def as ActivatableItemDefinition<ItemInstance>).getAbilities;
+  const rawAbilities = getAbilities ? getFromOptionalFunc(getAbilities, self, item) : [];
+  const bonuses = Object.values(AbilityScore).map(score => ({
+    score, value: getFromOptionalFunc(gear?.getAbilityScores?.[score], self, item, score) ?? 0,
+  })).filter(bonus => bonus.value !== 0);
+  const resistances = gear?.getDamageResistances
+    ? getFromOptionalFunc(gear.getDamageResistances, self, item) : [];
+  return {
+    item, gear, rawAbilities,
+    fields: {
+      name: item.getName(), amount: item.amount, description: def.description, tags: def.tags,
+      equipment, slot: gear?.slot, slotCapacity: gear?.slot && equipmentSlotToMaxEquipped[gear.slot],
+      weight: getFromOptionalFunc(def.getWeight, item),
+      value: getFromOptionalFunc(def.getSellValue, item), currency,
+      bonuses, resistances,
+      reforge: forge ? { name: forge.name, description: getFromOptionalFunc(forge.getDescription, self, item) } : undefined,
+    },
+  };
+}
+
+export function projectItemTooltip(
+  self: PlayerInstance,
+  data: ItemInstance,
+  currency = new ItemInstance("money", 1).getName(),
+): ItemTooltipView {
+  const { item, rawAbilities, fields } = itemBase(self, data, currency);
+  return {
+    ...fields,
+    abilities: rawAbilities.map(ability => ({
+      ability: {
+        name: ability.name,
+        description: getFromOptionalFunc(ability.getDescription, self, item),
+        cooldown: getFromOptionalFunc(ability.getCooldown, self, item),
+        targetCount: getFromOptionalFunc(ability.getTargetCount, self, item),
+      },
+      source: { name: getAbilitySourceName(item) },
+    })),
+  };
 }
 
 // Only client-visible fields go on the wire. Never serialize a whole character,
@@ -57,32 +108,13 @@ export function projectState(state: DomainState, revision: number, selectionId: 
   }
 
   function itemView(data: ItemInstance): ItemView {
-    // Persisted equipment and vault entries can be plain records.
-    const item = typeof data.getName === "function" ? data : Object.assign(
-      new ItemInstance(data.definitionId, data.amount), data
-    );
-    const def = items[item.definitionId];
-    const equipment = def.tags.includes(ItemTag.Equipment);
-    const gear = equipment ? def as EquipmentDefinition : undefined;
-    const forge = item.reforge && reforges[item.reforge];
-    const getAbilities = (def as ActivatableItemDefinition<ItemInstance>).getAbilities;
-    const abilities = getAbilities
-      ? getFromOptionalFunc(getAbilities, self, item).map(ability => action({ ability, source: item }))
-      : [];
-    const bonuses = Object.values(AbilityScore).map(score => ({
-      score, value: getFromOptionalFunc(gear?.getAbilityScores?.[score], self, item, score) ?? 0,
-    })).filter(bonus => bonus.value !== 0);
-    const resistances = gear?.getDamageResistances
-      ? getFromOptionalFunc(gear.getDamageResistances, self, item) : [];
+    const { item, rawAbilities, fields } = itemBase(self, data, currency);
     return {
-      ref: itemRef(item), canActAt: item.canActAt.getTime(), name: item.getName(), definitionId: item.definitionId, amount: item.amount,
-      description: def.description, tags: def.tags, equipment,
-      canEquip: equipment && self.equipment.canEquip(self, item),
-      slot: gear?.slot, slotCapacity: gear?.slot && equipmentSlotToMaxEquipped[gear.slot],
-      weight: getFromOptionalFunc(def.getWeight, item),
-      value: getFromOptionalFunc(def.getSellValue, item), currency,
-      count: crafting.getCount(item), bonuses, resistances, abilities,
-      reforge: forge ? { name: forge.name, description: getFromOptionalFunc(forge.getDescription, self, item) } : undefined,
+      ...fields,
+      ref: itemRef(item), canActAt: item.canActAt.getTime(), definitionId: item.definitionId,
+      canEquip: fields.equipment && self.equipment.canEquip(self, item),
+      count: crafting.getCount(item),
+      abilities: rawAbilities.map(ability => action({ ability, source: item })),
     };
   }
 

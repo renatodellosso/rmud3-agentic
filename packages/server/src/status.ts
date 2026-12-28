@@ -1,13 +1,12 @@
 import getPlayerManager from "@rmud3/core/PlayerManager";
-import items from "@rmud3/core/gamedata/items";
 import AbilityScore from "@rmud3/core/types/AbilityScore";
 import Difficulty from "@rmud3/core/types/Difficulty";
 import type Guild from "@rmud3/core/types/Guild";
 import { ItemInstance } from "@rmud3/core/types/item";
 import { PlayerInstance } from "@rmud3/core/types/entities/player";
-import { getFromOptionalFunc } from "@rmud3/core/utils";
 import type { ServerStatus } from "@rmud3/sdk/protocol";
 import { getWorldDb } from "./getMongoClient";
+import { projectItemTooltip } from "./protocol/snapshot";
 import CollectionId from "./types/CollectionId";
 import type { Io } from "./types/socketioserverutils";
 
@@ -19,17 +18,6 @@ function restoreItem(data: ItemInstance) {
   return typeof data.getName === "function"
     ? data
     : Object.assign(new ItemInstance(data.definitionId, data.amount), data);
-}
-
-function publicItem(data: ItemInstance) {
-  const item = restoreItem(data);
-  const definition = items[item.definitionId];
-  return {
-    name: item.getName(),
-    description: definition.description,
-    weight: getFromOptionalFunc(definition.getWeight, item),
-    value: getFromOptionalFunc(definition.getSellValue, item),
-  };
 }
 
 function hydratePlayer(data: PlayerInstance, guildLevels: Map<string, number>): PlayerInstance {
@@ -65,6 +53,7 @@ export async function publicStatus(io: Io): Promise<ServerStatus> {
     }).toArray() ?? [],
   ]);
   const guildLevels = new Map(guilds.map(guild => [guild._id.toString(), guild.level]));
+  const currency = new ItemInstance("money", 1).getName();
   const manager = getPlayerManager();
   const players = new Map(saved.map(player => [player._id.toString(), player]));
   for (const [id, instance] of manager!.instances) players.set(id, instance);
@@ -84,7 +73,7 @@ export async function publicStatus(io: Io): Promise<ServerStatus> {
         ),
         online: manager!.isOnline.get(id) === true,
         guildId: instance.guildId?.toString(),
-        equipment: (instance.equipment?.items ?? []).map(publicItem),
+        equipment: (instance.equipment?.items ?? []).map(item => projectItemTooltip(instance, item, currency)),
       };
     }).sort(byXp),
     guilds: guilds.map(guild => ({
