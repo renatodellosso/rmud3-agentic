@@ -1,3 +1,4 @@
+import { publicStatus } from "./status";
 import { ledger } from "./protocol/dispatch";
 import { randomUUID } from "node:crypto";
 import { createGameWorld } from "./world";
@@ -37,7 +38,8 @@ let active = false;
 export function createGameServer(options: GameServerOptions = {}) {
   dotenv.config();
   const seed = options.seed || process.env.GAME_SEED || randomUUID();
-  const world = createGameWorld({ seed, io: new Io(), persistence: "mongo" });
+  const gameIo = new Io();
+  const world = createGameWorld({ seed, io: gameIo, persistence: "mongo" });
   let starting: Promise<{ port: number; socketPort: number }> | undefined;
   let stopping: Promise<void> | undefined;
   let app: Awaited<ReturnType<NonNullable<GameServerOptions["web"]>>> | undefined;
@@ -84,6 +86,17 @@ export function createGameServer(options: GameServerOptions = {}) {
 
       const webHandler: RequestListener = app?.handle ?? ((_, res) => res.end("RMUD3"));
       http = createServer((req, res) => {
+        if (req.url === "/api/status" && req.method === "GET") {
+          world.run(() => publicStatus(gameIo)).then(status => {
+            res.setHeader("Cache-Control", "no-store");
+            res.setHeader("Content-Type", "application/json");
+            res.end(JSON.stringify(status));
+          }).catch(error => {
+            console.error("Status unavailable", error);
+            res.writeHead(503).end();
+          });
+          return;
+        }
         const tool = /^\/preview\/(layout|dungeon|quests|daily)$/.exec(req.url ?? "");
         if (!tool || req.method !== "GET") return webHandler(req, res);
         preview(tool[1]).then(data => {

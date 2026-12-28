@@ -218,3 +218,25 @@ export interface DungeonPreview {
     exits: { depth: number; coords: [number, number] }[];
   } | null)[][][];
 }
+
+export interface ServerStatus {
+  messages: string[];
+  chat: { user: string; message: string }[];
+  players: {
+    id: string;
+    name: string;
+    level: number;
+    xp: number;
+    online: boolean;
+    guildId?: string;
+    equipment: { name: string; description: string; weight: number; value: number }[];
+  }[];
+  guilds: {
+    id: string;
+    name: string;
+    level: number;
+    xp: number;
+    owner?: string;
+    members: string[];
+  }[];
+}

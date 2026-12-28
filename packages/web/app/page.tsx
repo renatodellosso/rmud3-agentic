@@ -18,6 +18,9 @@ export default function Page() {
       >
         Create Account
       </Link>
+      <Link href="/status" className="border px-2 py-1 hover:bg-gray-600">
+        Server Status
+      </Link>
     </div>
   );
 }

@@ -307,6 +307,9 @@ async function getClientGuild(guild: Guild): Promise<ClientGuild> {
 }
 
 export class Io implements ClientFriendlyIo {
+  readonly messages: string[] = [];
+  readonly chat: { user: string; message: string }[] = [];
+
   resetPlayerMaps() {
     const io = getRawIoSingleton();
     if (!io) return;
@@ -344,6 +347,8 @@ export class Io implements ClientFriendlyIo {
       if (socket.data.session) addMsgToSession(socket.data.session, msg);
     }
 
+    this.messages.push(msg);
+    if (this.messages.length > 100) this.messages.shift();
     io!.emit("addMessage", msg);
 
     return Promise.resolve();
@@ -497,6 +502,8 @@ export class Io implements ClientFriendlyIo {
   }
 
   addChatMessage(playerName: string, message: string): Promise<void> {
+    this.chat.push({ user: playerName, message });
+    if (this.chat.length > 100) this.chat.shift();
     console.log(`[CHAT] ${playerName}: ${message}`);
     const io = getRawIoSingleton();
 
