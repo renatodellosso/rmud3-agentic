@@ -15,11 +15,14 @@ export function buildOpenCodeConfig(config: AgentConfig) {
         models: {
           [config.ollamaModel]: {
             name: config.ollamaModel,
+            // Compose splits 131072 tokens across four parallel slots.
+            limit: { context: 32768, output: 4096 },
           },
         },
       },
     },
     model: `ollama/${config.ollamaModel}`,
+    compaction: { auto: true, reserved: 8192 },
     mcp: {
       rmud3: {
         type: "remote",
