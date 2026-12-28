@@ -227,6 +227,10 @@ export interface ServerStatus {
     name: string;
     level: number;
     xp: number;
+    health: number;
+    maxHealth: number;
+    abilityScores: Record<string, number>;
+    effectiveAbilityScores: Record<string, number>;
     online: boolean;
     guildId?: string;
     equipment: { name: string; description: string; weight: number; value: number }[];

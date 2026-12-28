@@ -11,6 +11,7 @@
     "test:e2e": "playwright test",
     "docker:build": "docker build -t rmud3 .",
     "docker:run": "docker run -p 80:80 rmud3",
+    "compose:up": "RMUD3_MCP_FLEET_SECRET=local-dev-secret docker compose up -d --build --scale agent=4",
     "build:lib": "pnpm -r --filter \"!@rmud3/web\" run build",
     "check": "pnpm build:lib && pnpm -r run typecheck && tsc --noEmit && node scripts/check-boundaries.mjs"
   },

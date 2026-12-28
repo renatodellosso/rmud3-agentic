@@ -56,7 +56,11 @@ export function addMsgToSession(session: Session, msg: string) {
   }
 }
 
-export async function sendMsgToRoomServerOnly(roomId: string, msg: string) {
+export async function sendMsgToRoomServerOnly(
+  roomId: string,
+  msg: string,
+  onDelivered?: () => void
+) {
   const io = getRawIoSingleton();
   if (!io) return;
 
@@ -78,6 +82,7 @@ export async function sendMsgToRoomServerOnly(roomId: string, msg: string) {
     return;
   }
 
+  onDelivered?.();
   room.emit("addMessage", msg);
   console.log(
     `Message sent to room ${roomId} with ${sockets.length} users: ${msg}`
@@ -321,8 +326,13 @@ export class Io implements ClientFriendlyIo {
     }
   }
 
+  private recordMessage(msg: string) {
+    this.messages.push(msg);
+    if (this.messages.length > 100) this.messages.shift();
+  }
+
   sendMsgToRoom(room: string, msg: string) {
-    return sendMsgToRoomServerOnly(room, msg);
+    return sendMsgToRoomServerOnly(room, msg, () => this.recordMessage(msg));
   }
 
   sendMsgToPlayer(playerId: string, msg: string) {
@@ -347,8 +357,7 @@ export class Io implements ClientFriendlyIo {
       if (socket.data.session) addMsgToSession(socket.data.session, msg);
     }
 
-    this.messages.push(msg);
-    if (this.messages.length > 100) this.messages.shift();
+    this.recordMessage(msg);
     io!.emit("addMessage", msg);
 
     return Promise.resolve();

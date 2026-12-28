@@ -77,13 +77,25 @@ export default function StatusPage() {
               <>
                 <button onClick={() => open(tab)}>← {tab}</button>
                 <h2 className="text-xl mt-1">{profile.name}</h2>
-                <p>Level {profile.level} · {profile.xp.toLocaleString()} XP</p>
+                <p>Level {profile.level} · {Math.round(profile.xp).toLocaleString()} XP</p>
                 {"equipment" in profile ? (
                   <>
                     <p>{profile.online ? "Online" : "Offline"}</p>
+                    <p>HP: {profile.health.toFixed()}/{profile.maxHealth.toFixed()}</p>
                     {data.guilds.filter(g => g.id === profile.guildId).map(g =>
                       <button className="underline" key={g.id} onClick={() => open("Guilds", g.id)}>{g.name}</button>
                     )}
+                    <h3 className="mt-1">Ability Scores</h3>
+                    <ul>
+                      {Object.entries(profile.abilityScores).map(([ability, base]) => {
+                        const val = profile.effectiveAbilityScores[ability];
+                        return (
+                          <li key={ability}>
+                            {ability}: {val.toFixed(1)} ({base} base + {(val - base).toFixed(1)} bonus)
+                          </li>
+                        );
+                      })}
+                    </ul>
                     <h3 className="mt-1">Equipment</h3>
                     {!profile.equipment.length && "Nothing equipped."}
                     {profile.equipment.map((item, i) => (
@@ -117,7 +129,7 @@ export default function StatusPage() {
                     <span>{i + 1}. {row.name} <span className="text-gray-400">Lv. {row.level}</span>
                       {"online" in row && row.online && <span className="text-green-400"> ●</span>}
                     </span>
-                    <span className="tabular-nums">{row.xp.toLocaleString()} XP</span>
+                    <span className="tabular-nums">{Math.round(row.xp).toLocaleString()} XP</span>
                   </button>
                 ))}
               </>
