@@ -241,6 +241,7 @@ export interface ServerStatus {
     online: boolean;
     guildId?: string;
     equipment: ItemTooltipView[];
+    inventory: ItemTooltipView[];
   }[];
   guilds: {
     id: string;

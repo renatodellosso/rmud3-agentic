@@ -34,6 +34,7 @@ function hydratePlayer(data: PlayerInstance, guildLevels: Map<string, number>): 
   );
   instance.statusEffects = data.statusEffects ?? [];
   instance.equipment = { items: (data.equipment?.items ?? []).map(restoreItem) } as PlayerInstance["equipment"];
+  instance.inventory = { items: (data.inventory?.items ?? []).map(restoreItem) } as PlayerInstance["inventory"];
   instance.guildLevel = (data.guildId && guildLevels.get(data.guildId.toString())) ?? data.guildLevel ?? 0;
   return instance;
 }
@@ -46,6 +47,7 @@ export async function publicStatus(io: Io): Promise<ServerStatus> {
         name: 1, level: 1, xp: 1, health: 1, difficulty: 1,
         abilityScores: 1, statusEffects: 1, guildId: 1, guildLevel: 1,
         "equipment.items": 1,
+        "inventory.items": 1,
       },
     }).toArray() ?? [],
     db?.collection<Guild>(CollectionId.Guilds).find({}, {
@@ -74,6 +76,7 @@ export async function publicStatus(io: Io): Promise<ServerStatus> {
         online: manager!.isOnline.get(id) === true,
         guildId: instance.guildId?.toString(),
         equipment: (instance.equipment?.items ?? []).map(item => projectItemTooltip(instance, item, currency)),
+        inventory: (instance.inventory?.items ?? []).map(item => projectItemTooltip(instance, item, currency)),
       };
     }).sort(byXp),
     guilds: guilds.map(guild => ({

@@ -107,6 +107,18 @@ export default function StatusPage() {
                         </span>
                       </div>
                     ))}
+                    <h3 className="mt-1">Inventory</h3>
+                    {!profile.inventory.length && "Nothing in inventory."}
+                    {profile.inventory.map((item, i) => (
+                      <div key={i}>
+                        <span className="tooltip">
+                          <button className="underline decoration-dotted">
+                            {item.name}{item.amount > 1 ? ` x${item.amount}` : ""}
+                          </button>
+                          <ItemTooltip item={item} side="right" />
+                        </span>
+                      </div>
+                    ))}
                   </>
                 ) : (
                   <>

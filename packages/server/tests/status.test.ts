@@ -2,6 +2,7 @@
 import getPlayerManager from "@rmud3/core/PlayerManager";
 import AbilityScore from "@rmud3/core/types/AbilityScore";
 import Difficulty from "@rmud3/core/types/Difficulty";
+import { ItemInstance } from "@rmud3/core/types/item";
 import { getDefaultPlayerAndProgress } from "@rmud3/core/types/entities/player";
 import { setSingleton } from "@rmud3/core/utils";
 import getSocketsByPlayerInstanceIds from "../src/getSocketsByPlayerInstanceIds";
@@ -87,6 +88,7 @@ test("publicStatus includes HP and ability scores for live and hydrated players"
       instance.health = 7;
       instance.abilityScores[AbilityScore.Strength] = 2;
       instance.abilityScores[AbilityScore.Constitution] = 1;
+      instance.inventory.add(new ItemInstance("healthPotion5", 3), true);
       const expected = {
         name: "Hero",
         health: 7,
@@ -120,6 +122,18 @@ test("publicStatus includes HP and ability scores for live and hydrated players"
         currency: expect.any(String),
       });
       expect("ref" in status.players[0].equipment[0]).toBe(false);
+      expect(status.players[0].inventory).toHaveLength(1);
+      expect(status.players[0].inventory[0]).toMatchObject({
+        name: expect.any(String),
+        amount: 3,
+        equipment: false,
+        tags: expect.any(Array),
+        bonuses: expect.any(Array),
+        resistances: expect.any(Array),
+        abilities: expect.any(Array),
+        currency: expect.any(String),
+      });
+      expect("ref" in status.players[0].inventory[0]).toBe(false);
 
       // Plain record (as returned from MongoDB)
       const plain = JSON.parse(JSON.stringify(instance));
@@ -130,6 +144,14 @@ test("publicStatus includes HP and ability scores for live and hydrated players"
       expect(status.players[0].equipment).toEqual(expect.arrayContaining([
         expect.objectContaining({ name: status.players[0].equipment[0].name, equipment: true }),
       ]));
+      expect(status.players[0].inventory).toEqual([
+        expect.objectContaining({
+          name: expect.any(String),
+          amount: 3,
+          equipment: false,
+        }),
+      ]);
+      expect("ref" in status.players[0].inventory[0]).toBe(false);
     });
   } finally {
     await world.close();
