@@ -35,8 +35,8 @@ export async function defaultFetchSdkCredentials(config: AgentConfig): Promise<S
   const res = await fetch(credsUrl, {
     signal: AbortSignal.timeout(15_000),
     headers: {
-      Authorization: `Bearer ${config.mcpToken}`,
       "X-Agent-Id": config.agentId,
+      ...(config.mcpToken ? { Authorization: `Bearer ${config.mcpToken}` } : {}),
     },
   });
   if (res.status === 404) return undefined;

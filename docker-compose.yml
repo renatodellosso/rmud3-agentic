@@ -3,7 +3,7 @@
 # Extends `mcp` and `agent` from packages/agent/docker-compose.yml to avoid duplication.
 #
 # Usage:
-#   RMUD3_MCP_FLEET_SECRET=replace-with-random-secret docker compose up --build --scale agent=5
+#   docker compose up --build --scale agent=5
 #
 # Note: agents on the `game` network can reach `server:80` for @rmud3/sdk bots.
 # Disable or restrict /preview/* on the server before running untrusted evaluations.
@@ -34,7 +34,6 @@ services:
       MONGODB_URI: mongodb://mongo:27017
       DB_NAME: ${DB_NAME:-rmud3}
       GAME_SEED: ${GAME_SEED:-}
-      DISCORD_BOT_SECRET: ${DISCORD_BOT_SECRET:-}
     ports:
       - "${GAME_PORT:-3000}:80"
     networks:

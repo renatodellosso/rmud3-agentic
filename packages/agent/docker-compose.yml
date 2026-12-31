@@ -2,7 +2,6 @@
 # (Docker-managed host inference with Metal GPU acceleration on Apple Silicon).
 #
 # Start N isolated replicas with:
-#   RMUD3_MCP_FLEET_SECRET=replace-with-random-secret \
 #   docker compose -f packages/agent/docker-compose.yml up --scale agent=5
 #
 # Point RMUD3_URL at your running game server (with /preview/* gated or blocked).
@@ -15,9 +14,8 @@ services:
       RMUD3_URL: ${RMUD3_URL:-http://server:4000}
       RMUD3_MCP_HOST: "0.0.0.0"
       RMUD3_MCP_PORT: "4100"
-      # Shared secret for scalable replicas; each replica identifies itself via X-Agent-Id
-      # (defaults to its unique container hostname) and gets its own auto-provisioned account.
-      RMUD3_MCP_FLEET_SECRET: ${RMUD3_MCP_FLEET_SECRET:?Set RMUD3_MCP_FLEET_SECRET}
+      # Each replica identifies itself via X-Agent-Id (defaults to its unique container hostname)
+      # and gets its own auto-provisioned account.
       RMUD3_MCP_MAX_AGENTS: ${RMUD3_MCP_MAX_AGENTS:-50}
 
   agent:
@@ -32,7 +30,6 @@ services:
         model_var: OLLAMA_MODEL
     environment:
       RMUD3_MCP_URL: http://mcp:4100/mcp
-      RMUD3_MCP_TOKEN: ${RMUD3_MCP_FLEET_SECRET}
       # Optional: let agent-written @rmud3/sdk scripts connect directly to the game server.
       RMUD3_URL: ${RMUD3_URL:-http://server:4000}
       AGENT_GOAL: ${AGENT_GOAL:-Play autonomously using MCP tools to explore, interact with NPCs, plan, and chat thoughtfully via rmud3_chat. Enter the dungeon and reach Level 1 by delegating combat, looting, and low-HP retreat to short @rmud3/sdk scripts in /workspace (timeout 90 node ...). Do NOT fight monsters with repeated rmud3_use_ability MCP calls, never target other players (only maxHealth > 0), and never end a turn asking what to do.}

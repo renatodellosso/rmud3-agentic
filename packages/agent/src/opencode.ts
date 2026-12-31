@@ -29,8 +29,8 @@ export function buildOpenCodeConfig(config: AgentConfig) {
         url: config.mcpUrl,
         enabled: true,
         headers: {
-          Authorization: `Bearer ${config.mcpToken}`,
           "X-Agent-Id": config.agentId,
+          ...(config.mcpToken ? { Authorization: `Bearer ${config.mcpToken}` } : {}),
         },
       },
     },

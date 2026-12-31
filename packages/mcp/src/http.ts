@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
@@ -9,7 +9,7 @@ import { createMcpServer } from "./server.js";
 
 export type AgentEntry = {
   id: string;
-  token: string;
+  token?: string;
   credentials?: AgentCredentials;
   saveId?: string;
   allowAccountTools?: boolean;
@@ -17,7 +17,6 @@ export type AgentEntry = {
 };
 
 export type FleetOptions = {
-  secret: string;
   emailDomain?: string;
   maxAgents?: number;
   allowAccountTools?: boolean;
@@ -70,9 +69,10 @@ const agentIdPattern = /^[a-zA-Z0-9._-]{1,64}$/;
 export function createHttpMcpServer(options: HttpMcpOptions) {
   // Fleet turns can spend 20 minutes generating and running local scripts.
   const idleTimeoutMs = options.idleTimeoutMs ?? (options.fleet ? 25 : 5) * 60_000;
-  const tokens = (options.agents ?? []).map(agent => ({ agent, hash: digest(agent.token) }));
+  const tokens = (options.agents ?? [])
+    .filter((agent): agent is AgentEntry & { token: string } => typeof agent.token === "string" && agent.token.length > 0)
+    .map(agent => ({ agent, hash: digest(agent.token) }));
   const fleet = options.fleet;
-  const fleetHash = fleet ? digest(fleet.secret) : undefined;
   const fleetDomain = fleet?.emailDomain ?? "agents.local";
   const fleetAgents = new Map<string, AgentEntry>();
   const sessions = new Map<string, AgentSession>();
@@ -84,11 +84,10 @@ export function createHttpMcpServer(options: HttpMcpOptions) {
     const tag = createHash("sha256").update(agentId).digest("hex").slice(0, 12);
     const username = `agent_${tag}`;
     const email = `${username}@${fleetDomain}`;
-    // Deterministic secret-keyed password so a replica keeps the same account across MCP restarts.
-    const password = createHmac("sha256", fleet!.secret).update(`pwd:${agentId}`).digest("hex").slice(0, 32);
+    // Deterministic password so a replica keeps the same account across MCP restarts.
+    const password = createHash("sha256").update(`pwd:${agentId}`).digest("hex").slice(0, 32);
     const entry: AgentEntry = {
       id: `fleet:${agentId}`,
-      token: fleet!.secret,
       credentials: { autoProvision: true, email, username, password },
       allowAccountTools: fleet!.allowAccountTools ?? false,
       allowGuildKick: fleet!.allowGuildKick ?? true,
@@ -101,12 +100,13 @@ export function createHttpMcpServer(options: HttpMcpOptions) {
     | { ok: true; agent: AgentEntry }
     | { ok: false; status: number; error: string } {
     const header = req.headers.authorization;
-    if (!header?.startsWith("Bearer ")) return { ok: false, status: 401, error: "Unauthorized" };
-    const candidate = digest(header.slice(7));
-    for (const entry of tokens) {
-      if (timingSafeEqual(entry.hash, candidate)) return { ok: true, agent: entry.agent };
+    if (header?.startsWith("Bearer ")) {
+      const candidate = digest(header.slice(7));
+      for (const entry of tokens) {
+        if (timingSafeEqual(entry.hash, candidate)) return { ok: true, agent: entry.agent };
+      }
     }
-    if (fleet && fleetHash && timingSafeEqual(fleetHash, candidate)) {
+    if (fleet) {
       const rawId = req.headers["x-agent-id"];
       const agentId = typeof rawId === "string" ? rawId.trim() : "";
       if (!agentIdPattern.test(agentId)) {

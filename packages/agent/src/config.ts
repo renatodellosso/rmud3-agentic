@@ -4,7 +4,7 @@ import { hostname, tmpdir } from "node:os";
 export type AgentConfig = {
   agentId: string;
   mcpUrl: string;
-  mcpToken: string;
+  mcpToken?: string;
   ollamaUrl: string;
   ollamaModel: string;
   goal: string;
@@ -58,7 +58,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AgentConfig {
   return {
     agentId: env.RMUD3_AGENT_ID?.trim() || hostname(),
     mcpUrl: required(env, "RMUD3_MCP_URL"),
-    mcpToken: required(env, "RMUD3_MCP_TOKEN"),
+    mcpToken: env.RMUD3_MCP_TOKEN?.trim() || undefined,
     ollamaUrl: normalizeOllamaBaseUrl(env.OLLAMA_URL?.trim() || "http://ollama:11434"),
     ollamaModel: env.OLLAMA_MODEL?.trim() || "qwen3:8b",
     goal: env.AGENT_GOAL?.trim() || "Explore RMUD3, survive, improve your character, and build any notes or SDK bots you find useful in your workspace.",

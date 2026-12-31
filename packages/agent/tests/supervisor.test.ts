@@ -22,16 +22,15 @@ function withTempDir(run: (dir: string) => void | Promise<void>) {
 describe("config & opencode config generation", () => {
   test("validates required env vars and normalizes Ollama base URL", () => {
     expect(() => loadConfig({})).toThrow("RMUD3_MCP_URL");
-    expect(() => loadConfig({ RMUD3_MCP_URL: "http://mcp/mcp" })).toThrow("RMUD3_MCP_TOKEN");
     expect(normalizeOllamaBaseUrl("http://ollama:11434")).toBe("http://ollama:11434/v1");
     expect(normalizeOllamaBaseUrl("http://ollama:11434/v1/")).toBe("http://ollama:11434/v1");
     const cfg = loadConfig({
       RMUD3_MCP_URL: "http://mcp:4100/mcp",
-      RMUD3_MCP_TOKEN: "secret-tok",
       OLLAMA_URL: "http://ollama:11434",
       OLLAMA_MODEL: "qwen3:8b",
       AGENT_WORKSPACE: "/tmp/ws",
     });
+    expect(cfg.mcpToken).toBeUndefined();
     expect(cfg.ollamaUrl).toBe("http://ollama:11434/v1");
     expect(cfg.continueEvery).toBe(1);
   });
@@ -40,7 +39,6 @@ describe("config & opencode config generation", () => {
     withTempDir(dir => {
       const cfg = loadConfig({
         RMUD3_MCP_URL: "http://mcp:4100/mcp",
-        RMUD3_MCP_TOKEN: "super-secret",
         OLLAMA_URL: "http://ollama:11434",
         OLLAMA_MODEL: "llama3.1:8b",
         AGENT_WORKSPACE: join(dir, "workspace"),
@@ -49,10 +47,19 @@ describe("config & opencode config generation", () => {
       const built = buildOpenCodeConfig(cfg);
       expect(built.model).toBe("ollama/llama3.1:8b");
       expect(built.provider.ollama.options.baseURL).toBe("http://ollama:11434/v1");
-      expect(built.mcp.rmud3.headers.Authorization).toBe("Bearer super-secret");
-      expect(built.mcp.rmud3.headers["X-Agent-Id"]).toBe(cfg.agentId);
+      expect(built.mcp.rmud3.headers).toEqual({ "X-Agent-Id": cfg.agentId });
       expect(cfg.agentId.length).toBeGreaterThan(0);
       expect(built.permission).toEqual({ "*": "allow" });
+
+      const withTokenCfg = loadConfig({
+        RMUD3_MCP_URL: "http://mcp:4100/mcp",
+        RMUD3_MCP_TOKEN: "optional-token",
+      });
+      const withToken = buildOpenCodeConfig(withTokenCfg);
+      expect(withToken.mcp.rmud3.headers).toEqual({
+        "X-Agent-Id": withTokenCfg.agentId,
+        Authorization: "Bearer optional-token",
+      });
 
       const path = writeOpenCodeConfig(cfg);
       expect(existsSync(path)).toBe(true);
@@ -131,7 +138,6 @@ describe("autonomous supervisor loop", () => {
       const logs: Array<Record<string, unknown>> = [];
       const cfg = loadConfig({
         RMUD3_MCP_URL: "http://mcp:4100/mcp",
-        RMUD3_MCP_TOKEN: "tok",
         AGENT_WORKSPACE: join(dir, "ws"),
         OPENCODE_CONFIG_PATH: join(dir, "cfg", "opencode.json"),
         STARTUP_JITTER_MS: "0",
@@ -168,7 +174,6 @@ describe("autonomous supervisor loop", () => {
     withTempDir(async dir => {
       const cfg = loadConfig({
         RMUD3_MCP_URL: "http://mcp:4100/mcp",
-        RMUD3_MCP_TOKEN: "tok",
         AGENT_WORKSPACE: dir,
         OPENCODE_CONFIG_PATH: join(dir, "opencode.json"),
         STARTUP_JITTER_MS: "0",
@@ -198,7 +203,6 @@ describe("autonomous supervisor loop", () => {
       const abort = new AbortController();
       const cfg = loadConfig({
         RMUD3_MCP_URL: "http://mcp:4100/mcp",
-        RMUD3_MCP_TOKEN: "tok",
         AGENT_WORKSPACE: join(dir, "ws"),
         OPENCODE_CONFIG_PATH: join(dir, "cfg", "opencode.json"),
         STARTUP_JITTER_MS: "0",

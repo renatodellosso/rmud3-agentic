@@ -27,13 +27,13 @@ class McpHttpClient {
 
   constructor(
     private readonly url: string,
-    private readonly token: string,
+    private readonly token?: string,
     private readonly agentId?: string
   ) {}
 
   private headers() {
     return {
-      Authorization: `Bearer ${this.token}`,
+      ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}),
       "Content-Type": "application/json",
       Accept: "application/json, text/event-stream",
       ...(this.agentId ? { "X-Agent-Id": this.agentId } : {}),
@@ -264,19 +264,17 @@ test("shared HTTP MCP server enforces per-agent isolation and plays a full game 
   }
 });
 
-test("fleet mode dynamically scales isolated agents from a shared secret and X-Agent-Id", async ({ game }) => {
-  const secret = "fleet-shared-secret";
+test("fleet mode dynamically scales isolated agents from X-Agent-Id without a fleet secret", async ({ game }) => {
   const mcp = await startMcp(game.url, [], {
-    RMUD3_MCP_FLEET_SECRET: secret,
     RMUD3_MCP_MAX_AGENTS: "2",
   });
-  const r1 = new McpHttpClient(mcp.url, secret, "replica-1");
-  const r2 = new McpHttpClient(mcp.url, secret, "replica-2");
+  const r1 = new McpHttpClient(mcp.url, undefined, "replica-1");
+  const r2 = new McpHttpClient(mcp.url, undefined, "replica-2");
   try {
     // Missing or invalid X-Agent-Id is rejected
     const missingId = await fetch(mcp.url, {
       method: "POST",
-      headers: { Authorization: `Bearer ${secret}`, "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json" },
       body: "{}",
     });
     expect(missingId.status).toBe(400);
@@ -288,7 +286,6 @@ test("fleet mode dynamically scales isolated agents from a shared secret and X-A
     const hijack = await fetch(mcp.url, {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${secret}`,
         "X-Agent-Id": "replica-2",
         "Content-Type": "application/json",
         "mcp-session-id": r1.sessionId!,
@@ -301,7 +298,6 @@ test("fleet mode dynamically scales isolated agents from a shared secret and X-A
     const overflow = await fetch(mcp.url, {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${secret}`,
         "X-Agent-Id": "replica-3",
         "Content-Type": "application/json",
       },
@@ -317,14 +313,13 @@ test("fleet mode dynamically scales isolated agents from a shared secret and X-A
     expect(s1.structuredContent!.state.self._id).not.toBe(s2.structuredContent!.state.self._id);
     expect(s1.structuredContent!.state.self.name).not.toBe(s2.structuredContent!.state.self.name);
 
-    // /sdk-credentials auto-provisions the account before returning login details (never the fleet secret)
+    // /sdk-credentials auto-provisions the account before returning login details
     const credsUrl = mcp.url.replace(/\/mcp$/, "/sdk-credentials");
-    expect((await fetch(credsUrl)).status).toBe(401);
+    expect((await fetch(credsUrl)).status).toBe(400);
     const creds1 = await fetch(credsUrl, {
-      headers: { Authorization: `Bearer ${secret}`, "X-Agent-Id": "replica-1" },
+      headers: { "X-Agent-Id": "replica-1" },
     }).then(r => r.json() as Promise<{ url: string; email: string; password: string }>);
     expect(creds1.url).toBe(game.url);
-    expect(creds1.password).not.toBe(secret);
     const sdkClient = createClient({ url: creds1.url });
     try {
       expect(await sdkClient.signIn(creds1.email, creds1.password)).toBeTruthy();
@@ -338,7 +333,7 @@ test("fleet mode dynamically scales isolated agents from a shared secret and X-A
     await r1.close();
     // Fresh replica calling /sdk-credentials before MCP initialize can sign in immediately
     const freshCreds = await fetch(credsUrl, {
-      headers: { Authorization: `Bearer ${secret}`, "X-Agent-Id": "replica-3" },
+      headers: { "X-Agent-Id": "replica-3" },
     }).then(r => r.json() as Promise<{ url: string; email: string; password: string }>);
     const freshClient = createClient({ url: freshCreds.url });
     try {
@@ -346,7 +341,7 @@ test("fleet mode dynamically scales isolated agents from a shared secret and X-A
     } finally {
       freshClient.disconnect();
     }
-    const r3 = new McpHttpClient(mcp.url, secret, "replica-3");
+    const r3 = new McpHttpClient(mcp.url, undefined, "replica-3");
     try {
       await r3.initialize();
       const s3 = await r3.call("create_save", { saveName: "R3", difficulty: "Normal" });
